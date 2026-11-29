@@ -10,6 +10,8 @@ namespace Cratis.AuthProxy.BearerRoutes.for_BearerRouteMiddleware;
 
 public abstract class given_a_published_vector_gate : given_a_credential_dispatching_gate
 {
+    string _audience = "direct-api";
+
     protected static string[] Profiles(JsonElement vector)
     {
         var given = vector.GetProperty("given");
@@ -25,6 +27,15 @@ public abstract class given_a_published_vector_gate : given_a_credential_dispatc
         "combined" => CombinedPath,
         _ => throw new ArgumentOutOfRangeException(nameof(profile)),
     };
+
+    protected void UseOverlayAudience()
+    {
+        _audience = "direct-mcp";
+        foreach (var route in Current.Services["api"].BearerRoutes.Where(route => route.PathPrefix != PatOnlyPath))
+        {
+            route.Audiences = [_audience];
+        }
+    }
 
     protected string AccessToken(JsonElement given)
     {
@@ -51,7 +62,7 @@ public abstract class given_a_published_vector_gate : given_a_credential_dispatc
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = "https://issuer.example.test",
-            Audience = given.TryGetProperty("audience", out var audience) ? audience.GetString() : "direct-api",
+            Audience = given.TryGetProperty("audience", out var audience) ? audience.GetString() : _audience,
             TokenType = "at+jwt",
             Expires = DateTime.UtcNow.AddMinutes(5),
             SigningCredentials = new SigningCredentials(key, SecurityAlgorithms.RsaSha256),
