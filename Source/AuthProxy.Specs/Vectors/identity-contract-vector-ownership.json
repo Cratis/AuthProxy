@@ -1,0 +1,116 @@
+{
+  "$comment": "Copyright (c) Cratis. All rights reserved. Licensed under the MIT license. See LICENSE file in the project root for full license information.",
+  "version": "1.0.0",
+  "supportFiles": [
+    "arc-mcp-authorization-v1/CHANGELOG.md",
+    "arc-mcp-authorization-v1/baselines/v1.0.0.json",
+    "arc-mcp-authorization-v1/baselines/v2.0.0.json",
+    "arc-mcp-authorization-v1/manifest.json",
+    "arc-mcp-authorization-v1-overlay-2.1.0/CHANGELOG.md",
+    "arc-mcp-authorization-v1-overlay-2.1.0/baselines/v2.1.0.json",
+    "arc-mcp-authorization-v1-overlay-2.1.0/manifest.json"
+  ],
+  "gatewayMcpFiles": [
+    "arc-mcp-authorization-v1/profiles-and-discovery.json",
+    "arc-mcp-authorization-v1-overlay-2.1.0/arc-mcp-authorization-v1/profiles-and-discovery.json"
+  ],
+  "aggregateFiles": [
+    {
+      "path": "arc-delegation-v1/lineage-and-budgets.json",
+      "caseCount": 28,
+      "gaps": [],
+      "external": "Identity and delegation grant authorities own lineage, budgets, exchange policy and grant lookup; AuthProxy does not manage delegation grants."
+    },
+    {
+      "path": "arc-pat-format-v1/dispatch-and-policy.json",
+      "caseCount": 30,
+      "gaps": [0, 1, 2, 3, 4, 5, 6, 18, 19, 20, 21, 22, 28, 29],
+      "gap": "AuthProxy classifies credential presentation and rejects ambiguity, but does not replay these PAT format and dispatch cases from the bundle; it does not verify the PAT record.",
+      "external": "Arc or the credential authority owns PAT record verification, lifetime, policy and epochs, and backend caller construction including trusted inbound envelopes."
+    },
+    {
+      "path": "arc-scope-catalog-v1/catalog-and-policy.json",
+      "caseCount": 9,
+      "gaps": [0, 1, 2, 3, 4],
+      "gap": "The first five receiver decisions overlap AuthProxy's route audience, scope and access policy. Its MCP cases do not replay these catalog-specific inputs and expected outcomes.",
+      "external": "Identity owns scope registration, consent and exchange mappings."
+    },
+    {
+      "path": "arc-mcp-authorization-v1-overlay-2.1.0/arc-scope-catalog-v1/catalog-and-policy.json",
+      "caseCount": 9,
+      "gaps": [0, 1, 2, 3, 4],
+      "gap": "The first five receiver decisions overlap AuthProxy's route audience, scope and access policy. Its MCP cases do not replay these catalog-specific inputs and expected outcomes.",
+      "external": "Identity owns scope registration, consent and exchange mappings."
+    },
+    {
+      "path": "arc-verified-caller-v1/principals-and-workload.json",
+      "caseCount": 36,
+      "gaps": [19, 20, 21, 22, 23, 24, 25, 27, 28, 34, 35],
+      "gap": "AuthProxy handles proof and credential presentation before forwarding, but does not replay the gateway portion of these caller-construction cases directly from this file.",
+      "external": "Arc and backend products own caller construction, workload verification, and consumption of a trusted inbound envelope."
+    }
+  ],
+  "singleCaseFolders": [
+    {
+      "folder": "identity-access-freshness-v1",
+      "fileCount": 10,
+      "defaultStatus": "gap",
+      "reason": "AuthProxy is a policy enforcement point; no bundle reader covers freshness epochs, projections, and heartbeat decisions at the gateway."
+    },
+    {
+      "folder": "identity-access-token-v1",
+      "fileCount": 26,
+      "defaultStatus": "gap",
+      "reason": "AuthProxy validates OAuth tokens at bearer routes; the canonical access-token reader is missing.",
+      "externalIds": ["catalog-audience-issuance", "issuance-omits-oi-claims", "unknown-resource"],
+      "externalReason": "Identity issues access tokens and owns their final serialized claims."
+    },
+    {
+      "folder": "identity-contract-v1",
+      "fileCount": 15,
+      "defaultStatus": "external",
+      "reason": "Identity owns account lifecycle, key linking, migrations and tenant-alias lifetime. AuthProxy consumes identity and tenant information but does not write these records."
+    },
+    {
+      "folder": "identity-credential-record-v1",
+      "fileCount": 9,
+      "defaultStatus": "gap",
+      "reason": "AuthProxy creates forwarded OAuth envelopes; no reader replays these exact credential-record decisions at the gateway."
+    },
+    {
+      "folder": "identity-dpop-v1",
+      "fileCount": 25,
+      "defaultStatus": "gap",
+      "reason": "AuthProxy owns DPoP proof validation, nonce and replay decisions, and forwarding. Local proof specs are not a canonical reader for the remaining cases.",
+      "externalIds": ["client-credentials-unbound-refused", "exchange-without-proof-refused", "org-requires-dpop-client-unsupported"],
+      "externalReason": "Identity owns token issuance at the authorization server.",
+      "executedIds": ["missing-proof"]
+    },
+    {
+      "folder": "identity-events-v1",
+      "fileCount": 2,
+      "defaultStatus": "external",
+      "reason": "Identity owns the contents and classifications of its published domain events. AuthProxy does not produce those events."
+    },
+    {
+      "folder": "identity-federation-v1",
+      "fileCount": 11,
+      "defaultStatus": "external",
+      "reason": "Identity owns federation registration, issuer migration, external account linking, credential refresh and assurance mapping. AuthProxy consumes the resulting claims."
+    },
+    {
+      "folder": "identity-revocation-v1",
+      "fileCount": 25,
+      "defaultStatus": "external",
+      "reason": "Identity and credential authorities own durable fence writes, credential redemption, revocation recovery and outbox effects. Arc or the credential authority verifies PAT status and delegated grant ancestry.",
+      "gapIds": ["access_feed_stale", "policy_epoch_vs_recovery_epoch", "priority_epoch_ahead_of_projection", "unknown_membership"],
+      "gapReason": "Gateway policy freshness and fail-closed membership checks are relevant to AuthProxy. No canonical revocation reader exercises this surface."
+    },
+    {
+      "folder": "identity-tenant-model-v1",
+      "fileCount": 6,
+      "defaultStatus": "gap",
+      "reason": "The gateway enforces tenant selection and routing; no reader replays these workspace, membership and resource boundaries directly from the bundle."
+    }
+  ]
+}

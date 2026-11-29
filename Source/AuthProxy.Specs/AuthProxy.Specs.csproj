@@ -28,7 +28,7 @@
   <ItemGroup>
     <Content Include="../../Contract/*" Link="Contract/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="ForwardedIdentity/for_V2/Fixtures/vectors.json" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Vectors/arc-mcp-authorization/1.0.0/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Vectors/identity-contract-vectors.pin.json;Vectors/identity-contract-vectors-1.0.0.tar.gz;Vectors/identity-contract-vector-ownership.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

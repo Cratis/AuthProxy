@@ -11,8 +11,8 @@ public static class PublishedVectorOwnership
     {
         ["oauth-only-resource-discovery"] = "The backend serves the metadata document; AuthProxy forwards it without constructing its body.",
         ["combined-resource-discovery"] = "The backend serves the metadata document; AuthProxy forwards it without constructing its body.",
-        ["authorization-resource-required"] = "Identity validates resource indicators on authorization requests; AuthProxy is not the authorization server.",
-        ["token-resource-required"] = "Identity validates resource indicators during code exchange; AuthProxy does not exchange authorization codes.",
+        ["authorization-resource-inferred"] = "Identity infers the registered resource on authorization requests; AuthProxy is not the authorization server.",
+        ["token-resource-inherited"] = "Identity inherits the authorized resource during code exchange; AuthProxy does not exchange authorization codes.",
         ["token-resource-must-match"] = "Identity binds authorization codes to resources during code exchange.",
         ["oauth-only-step-up-retry-limit"] = "The OAuth client owns step-up retry state; AuthProxy only returns the insufficient_scope challenge.",
         ["combined-step-up-retry-limit"] = "The OAuth client owns step-up retry state; AuthProxy only returns the insufficient_scope challenge.",

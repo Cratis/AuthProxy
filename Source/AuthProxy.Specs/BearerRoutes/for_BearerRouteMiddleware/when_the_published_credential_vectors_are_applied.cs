@@ -44,10 +44,12 @@ public class when_the_published_credential_vectors_are_applied : given_a_publish
         ["query-credential-rejected"] = Query,
     };
 
-    [Fact]
-    void should_account_for_every_manifest_id_exactly_once()
+    [Theory]
+    [InlineData(PublishedAuthorizationVectors.BaseVersion)]
+    [InlineData(PublishedAuthorizationVectors.OverlayVersion)]
+    public void should_account_for_every_mcp_id_exactly_once(string version)
     {
-        var ids = PublishedAuthorizationVectors.Manifest.GetProperty("cases").EnumerateArray().Select(_ => _.GetProperty("id").GetString()).ToArray();
+        var ids = PublishedAuthorizationVectors.CaseIds(version);
         var accounted = Executions.Keys.Concat(PublishedVectorOwnership.NotApplicable.Keys).ToArray();
         accounted.Distinct(StringComparer.Ordinal).Count().ShouldEqual(accounted.Length);
         Assert.Equal(ids.Order(StringComparer.Ordinal), accounted.Order(StringComparer.Ordinal));
@@ -55,18 +57,15 @@ public class when_the_published_credential_vectors_are_applied : given_a_publish
     }
 
     [Theory]
-    [MemberData(nameof(PublishedAuthorizationVectors.Cases), MemberType = typeof(PublishedAuthorizationVectors))]
-    public async Task should_apply_the_published_case_or_identify_its_external_owner(string id)
+    [MemberData(nameof(PublishedAuthorizationVectors.GatewayCases), MemberType = typeof(PublishedAuthorizationVectors))]
+    public async Task should_apply_the_published_gateway_case(string version, string id)
     {
-        var vector = PublishedAuthorizationVectors.Case(id);
-        if (PublishedVectorOwnership.NotApplicable.TryGetValue(id, out var reason))
-        {
-            Assert.False(string.IsNullOrWhiteSpace(reason), $"Missing ownership explanation: {id}.");
-            return;
-        }
-
-        Assert.True(Executions.TryGetValue(id, out var execute), $"Unmapped published case: {id}.");
-        foreach (var profile in Profiles(vector))
+        Assert.True(Executions.TryGetValue(id, out var execute), $"Unmapped published case: {version}/{id}.");
+        if (version == PublishedAuthorizationVectors.OverlayVersion) UseOverlayAudience();
+        var vector = PublishedAuthorizationVectors.Case(id, version);
+        var profiles = Profiles(vector);
+        Assert.NotEmpty(profiles);
+        foreach (var profile in profiles)
         {
             Validator.ClearReceivedCalls();
             Forwarder.ClearReceivedCalls();
