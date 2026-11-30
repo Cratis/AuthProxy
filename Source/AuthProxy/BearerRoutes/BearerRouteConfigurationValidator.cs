@@ -219,12 +219,17 @@ public class BearerRouteConfigurationValidator : IValidateOptions<C.AuthProxy>
 
         for (var i = 0; i < route.Issuers.Count; i++)
         {
-            if (!BearerRouteTable.TryResolveIssuer(route.Issuers[i], out _))
+            var issuer = route.Issuers[i];
+            if (BearerRouteTable.TryResolveIssuer(issuer, out _))
             {
-                failures.Add(
-                    $"{at}:{nameof(C.BearerRoute.Issuers)}:{i}: the issuer and its metadata address must be absolute HTTPS URIs without query, " +
-                    $"fragment or user information (plain HTTP is accepted only on a loopback host, and then for both). When set, {nameof(C.BearerIssuer.TrustedKeyOrigin)} must be an origin only, with no path.");
+                continue;
             }
+
+            var withoutKeyOrigin = new C.BearerIssuer { Issuer = issuer.Issuer, MetadataAddress = issuer.MetadataAddress };
+            failures.Add(
+                !string.IsNullOrWhiteSpace(issuer.TrustedKeyOrigin) && BearerRouteTable.TryResolveIssuer(withoutKeyOrigin, out _)
+                    ? $"{at}:{nameof(C.BearerRoute.Issuers)}:{i}:{nameof(C.BearerIssuer.TrustedKeyOrigin)} must be an absolute HTTPS origin (scheme, host and optional port) with no path, query, fragment or user information; plain HTTP is accepted only on a loopback host and only for a loopback issuer."
+                    : $"{at}:{nameof(C.BearerRoute.Issuers)}:{i}: the issuer and its metadata address must be absolute HTTPS URIs without query, fragment or user information (plain HTTP is accepted only on a loopback host, and then for both).");
         }
     }
 

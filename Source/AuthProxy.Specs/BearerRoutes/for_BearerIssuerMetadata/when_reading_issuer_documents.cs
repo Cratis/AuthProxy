@@ -3,6 +3,7 @@
 
 using System.Net;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.IdentityModel.Tokens;
@@ -193,7 +194,7 @@ public class when_reading_issuer_documents : Specification
         var keys = await metadata.GetSigningKeys(issuer, TestContext.Current.CancellationToken);
 
         Assert.Null(keys);
-        Assert.True(transport.Requests.Count <= 1);
+        Assert.DoesNotContain(transport.Requests, address => address.AbsolutePath == "/keys");
     }
 
     [Theory]
@@ -250,6 +251,134 @@ public class when_reading_issuer_documents : Specification
         Assert.Equal(
             [("IssuerKeyAddressRefused", LogLevel.Warning), ("IssuerKeySetEmpty", LogLevel.Warning)],
             logger.Entries);
+    }
+
+    [Fact]
+    public async Task should_measure_the_real_modulus_size_when_it_is_padded_with_leading_zeros()
+    {
+        using var rsa = RSA.Create(1024);
+        var key = rsa.ExportParameters(false);
+        var padded = new byte[256];
+        key.Modulus!.CopyTo(padded, padded.Length - key.Modulus.Length);
+
+        var keys = await ReadKeys(RsaObject(padded, key.Exponent!, "padded"));
+
+        Assert.Null(keys);
+    }
+
+    [Fact]
+    public async Task should_refuse_a_key_whose_certificate_holds_another_public_key()
+    {
+        using var published = RSA.Create(2048);
+        using var other = RSA.Create(2048);
+
+        var keys = await ReadKeys(RsaObject(published, "mismatched", Certificate(other)));
+
+        Assert.Null(keys);
+    }
+
+    [Fact]
+    public async Task should_accept_a_key_whose_certificate_holds_the_same_public_key()
+    {
+        using var rsa = RSA.Create(2048);
+
+        var keys = await ReadKeys(RsaObject(rsa, "matching", Certificate(rsa)));
+
+        keys!.Single().KeyId.ShouldEqual("matching");
+    }
+
+    [Fact]
+    public async Task should_skip_a_malformed_key_without_losing_the_rest_of_the_set()
+    {
+        const string malformed = """{"kty":"RSA","use":"sig","kid":"broken","n":"!!not-base64!!","e":"AQAB"}""";
+
+        var keys = await ReadKeys(malformed, KeyObject(2048, "good"));
+
+        keys!.Single().KeyId.ShouldEqual("good");
+    }
+
+    [Fact]
+    public async Task should_refuse_a_set_whose_only_key_is_malformed()
+    {
+        var keys = await ReadKeys("""{"kty":"RSA","use":"sig","kid":"broken","n":"!!not-base64!!","e":"AQAB"}""");
+
+        Assert.Null(keys);
+    }
+
+    [Fact]
+    public async Task should_accept_a_p256_key()
+    {
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+        var keys = await ReadKeys(EcObject(ecdsa, "P-256", "ec"));
+
+        keys!.Single().KeyId.ShouldEqual("ec");
+    }
+
+    [Fact]
+    public async Task should_refuse_a_key_on_another_curve()
+    {
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+
+        var keys = await ReadKeys(EcObject(ecdsa, "P-384", "ec"));
+
+        Assert.Null(keys);
+    }
+
+    [Fact]
+    public async Task should_refuse_a_p256_key_whose_point_is_not_on_the_curve()
+    {
+        var coordinate = Base64UrlEncoder.Encode(new byte[32]);
+        var offCurve = $$"""{"kty":"EC","use":"sig","kid":"off","crv":"P-256","x":"{{coordinate}}","y":"{{coordinate}}"}""";
+
+        var keys = await ReadKeys(offCurve);
+
+        Assert.Null(keys);
+    }
+
+    static async Task<IReadOnlyCollection<SecurityKey>?> ReadKeys(params string[] keyObjects)
+    {
+        using var transport = new RecordingTransport(Document(IssuerName, KeyAddress), $$"""{"keys":[{{string.Join(',', keyObjects)}}]}""");
+        using var metadata = CreateMetadata(transport);
+        return await metadata.GetSigningKeys(_issuer, TestContext.Current.CancellationToken);
+    }
+
+    static string Certificate(RSA rsa)
+    {
+        var request = new CertificateRequest("CN=issuer.example.test", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        return Convert.ToBase64String(certificate.RawData);
+    }
+
+    static string RsaObject(RSA rsa, string keyId, string certificate)
+    {
+        var key = rsa.ExportParameters(false);
+        return RsaObject(key.Modulus!, key.Exponent!, keyId, certificate);
+    }
+
+    static string RsaObject(byte[] modulus, byte[] exponent, string keyId, string? certificate = null) =>
+        JsonSerializer.Serialize(new
+        {
+            kty = "RSA",
+            use = "sig",
+            kid = keyId,
+            n = Base64UrlEncoder.Encode(modulus),
+            e = Base64UrlEncoder.Encode(exponent),
+            x5c = certificate is null ? null : new[] { certificate },
+        });
+
+    static string EcObject(ECDsa ecdsa, string curve, string keyId)
+    {
+        var point = ecdsa.ExportParameters(false).Q;
+        return JsonSerializer.Serialize(new
+        {
+            kty = "EC",
+            use = "sig",
+            kid = keyId,
+            crv = curve,
+            x = Base64UrlEncoder.Encode(point.X),
+            y = Base64UrlEncoder.Encode(point.Y),
+        });
     }
 
     static string KeyObject(int bits, string keyId, string? algorithm = null)

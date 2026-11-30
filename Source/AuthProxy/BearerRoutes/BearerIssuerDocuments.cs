@@ -12,8 +12,6 @@ namespace Cratis.AuthProxy.BearerRoutes;
 /// <param name="logger">The logger.</param>
 internal sealed class BearerIssuerDocuments(IHttpClientFactory httpClientFactory, ILogger<BearerIssuerMetadata> logger)
 {
-    const int MinimumRsaKeySize = 2048;
-
     /// <summary>
     /// Reads signing keys only after verifying the metadata's issuer and key address.
     /// </summary>
@@ -44,13 +42,7 @@ internal sealed class BearerIssuerDocuments(IHttpClientFactory httpClientFactory
         }
 
         var json = await ReadDocument(client, keyAddress, cancellationToken);
-        var keySet = JsonWebKeySet.Create(json);
-        foreach (var unusable in keySet.Keys.Where(_ => !IsUsable(_)).ToArray())
-        {
-            keySet.Keys.Remove(unusable);
-        }
-
-        var keys = keySet.GetSigningKeys();
+        var keys = BearerSigningKeyImport.Import(JsonWebKeySet.Create(json));
         if (keys.Count == 0)
         {
             logger.IssuerKeySetEmpty(issuer.Issuer, issuer.MetadataAddress);
@@ -93,14 +85,6 @@ internal sealed class BearerIssuerDocuments(IHttpClientFactory httpClientFactory
     static bool IsPermittedTransport(Uri address, ResolvedBearerIssuer issuer) =>
         string.Equals(address.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal)
         || (!issuer.RequireHttps && string.Equals(address.Scheme, Uri.UriSchemeHttp, StringComparison.Ordinal) && address.IsLoopback);
-
-    static bool IsUsable(JsonWebKey jwk) =>
-        (jwk.Kty, jwk.Alg) switch
-        {
-            (JsonWebAlgorithmsKeyTypes.RSA, null or "" or SecurityAlgorithms.RsaSha256) => jwk.KeySize >= MinimumRsaKeySize,
-            (JsonWebAlgorithmsKeyTypes.EllipticCurve, null or "" or SecurityAlgorithms.EcdsaSha256) => jwk.Crv == JsonWebKeyECTypes.P256,
-            _ => false,
-        };
 
     static string? ReadString(JsonElement root, string name) =>
         root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
