@@ -956,7 +956,9 @@ A token is accepted only when all of these hold:
   provider that publishes keys from a different origin than its metadata: an absolute origin such as
   `https://www.example.com` (scheme, host and optional port; no path, wildcard, query, fragment or user
   information; plain HTTP only for a loopback development issuer). An unusable value makes the route unusable.
-  A refused key address or an empty key set is logged as a warning. Both reads require HTTPS except for supported loopback development issuers, never follow redirects, and are limited
+  Upgrade note: an issuer whose keys were previously read from another origin stops working until that origin is set as
+  its `TrustedKeyOrigin`. A refused key address, or a key set without a usable `RS256` (2048-bit or larger) or `ES256`
+  key, is logged as a warning and the last trusted keys stay in use. Both reads require HTTPS except for supported loopback development issuers, never follow redirects, and are limited
   to 64 KiB and 10 seconds per response. Signing keys are cached and refreshed periodically,
   and a token naming an unknown key triggers a refresh at most every 30 seconds per issuer, so key rotation needs
   no restart. An allowed refresh completes before validation is retried in the same request. Known-key lookups

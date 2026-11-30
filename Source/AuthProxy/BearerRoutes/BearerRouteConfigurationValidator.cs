@@ -223,7 +223,7 @@ public class BearerRouteConfigurationValidator : IValidateOptions<C.AuthProxy>
             {
                 failures.Add(
                     $"{at}:{nameof(C.BearerRoute.Issuers)}:{i}: the issuer and its metadata address must be absolute HTTPS URIs without query, " +
-                    "fragment or user information (plain HTTP is accepted only on a loopback host, and then for both).");
+                    $"fragment or user information (plain HTTP is accepted only on a loopback host, and then for both). When set, {nameof(C.BearerIssuer.TrustedKeyOrigin)} must be an origin only, with no path.");
             }
         }
     }

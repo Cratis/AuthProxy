@@ -56,6 +56,7 @@ public class a_cached_issuer : Specification
         internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal bool Unavailable { get; set; }
         internal bool EmptyKeys { get; set; }
+        internal bool UnusableKeys { get; set; }
         internal bool Delay { get; set; }
         internal int Requests { get; private set; }
 
@@ -83,6 +84,19 @@ public class a_cached_issuer : Specification
             if (EmptyKeys)
             {
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"keys":[]}""") };
+            }
+
+            if (UnusableKeys)
+            {
+                using var small = RSA.Create(1024);
+                var weak = small.ExportParameters(false);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new
+                    {
+                        keys = new[] { new { kty = "RSA", use = "sig", kid = "weak", n = Base64UrlEncoder.Encode(weak.Modulus), e = Base64UrlEncoder.Encode(weak.Exponent) } },
+                    })),
+                };
             }
 
             return new HttpResponseMessage(HttpStatusCode.OK)
