@@ -37,6 +37,17 @@ public class BearerIssuer
     public string? MetadataAddress { get; set; }
 
     /// <summary>
+    /// Gets or sets an additional origin the issuer's signing keys may be read from. Leave unset to require the
+    /// advertised <c language="text">jwks_uri</c> to share the scheme, host and port of the metadata address.
+    /// </summary>
+    /// <remarks>
+    /// Only for a provider that publishes its keys from a different origin than its metadata. An absolute HTTPS origin
+    /// (scheme, host and optional port; no path, query, fragment or user information). Exactly that origin is accepted, with no
+    /// wildcards. Plain HTTP is accepted only for a loopback development issuer.
+    /// </remarks>
+    public string? TrustedKeyOrigin { get; set; }
+
+    /// <summary>
     /// Gets or sets the JWT <c language="text">typ</c> header values accepted from this issuer. Leave unset to accept the
     /// RFC 9068 access-token types in <see cref="DefaultTokenTypes"/> only, which keeps an ID token or any other
     /// JWT the issuer signs from being presented as an access token.
