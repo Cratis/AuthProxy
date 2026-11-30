@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Buffers;
 using System.Runtime.CompilerServices;
 using Cratis.AuthProxy.ReverseProxy;
 using Microsoft.AspNetCore.Http.Features;
@@ -46,6 +47,8 @@ public static class AnonymousPaths
     /// every declared entry on every request. Weak keys, so a superseded configuration is collectable.
     /// </summary>
     static readonly ConditionalWeakTable<C.AuthProxy, string[]> _resolvedPrefixes = [];
+
+    static readonly SearchValues<char> _schemeCharacters = SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-.");
 
     static readonly object _routeDispositionKey = new();
 
@@ -226,11 +229,45 @@ public static class AnonymousPaths
             return true;
         }
 
-        var queryIndex = target.IndexOf('?');
-        var rawPath = queryIndex < 0 ? target.AsSpan() : target.AsSpan(0, queryIndex);
+        var rawPath = OriginalPath(target);
         return rawPath.SequenceEqual(request.Path.ToUriComponent())
             || rawPath.SequenceEqual((request.PathBase + request.Path).ToUriComponent());
     }
+
+    /// <summary>
+    /// Extracts the path component of a raw request target without normalizing it. An origin-form target is
+    /// the path itself; an absolute-form target (RFC 9112 section 3.2.2) has its scheme and authority removed.
+    /// Any other shape yields a value that cannot match a request path.
+    /// </summary>
+    /// <param name="target">The raw request target.</param>
+    /// <returns>The original path component, or a non-matching marker.</returns>
+    static ReadOnlySpan<char> OriginalPath(string target)
+    {
+        var span = target.AsSpan();
+        var queryIndex = span.IndexOf('?');
+        if (queryIndex >= 0)
+        {
+            span = span[..queryIndex];
+        }
+
+        if (span.StartsWith("/"))
+        {
+            return span;
+        }
+
+        var schemeEnd = span.IndexOf("://", StringComparison.Ordinal);
+        if (schemeEnd <= 0 || !IsScheme(span[..schemeEnd]))
+        {
+            return "*";
+        }
+
+        var afterAuthority = span[(schemeEnd + 3)..];
+        var pathStart = afterAuthority.IndexOf('/');
+        return pathStart < 0 ? "/" : afterAuthority[pathStart..];
+    }
+
+    static bool IsScheme(ReadOnlySpan<char> scheme) =>
+        char.IsAsciiLetter(scheme[0]) && !scheme.ContainsAnyExcept(_schemeCharacters);
 
     static string[] Resolve(C.AuthProxy config) =>
         [.. config.Services.Values

@@ -18,6 +18,20 @@ public class when_resolving_public_routes(
     [InlineData(false, "/reports/api/health//status")]
     [InlineData(true, "/reports/api/health/./status")]
     [InlineData(false, "/reports/api/health/./status")]
+    [InlineData(true, "/reports/api/health%2Fstatus")]
+    [InlineData(false, "/reports/api/health%2Fstatus")]
+    [InlineData(true, "/reports/api/health/../health")]
+    [InlineData(false, "/reports/api/health/../health")]
+    [InlineData(true, "/reports/api/health/..;/health")]
+    [InlineData(false, "/reports/api/health/..;/health")]
+    [InlineData(true, "/reports/api/health\\status")]
+    [InlineData(false, "/reports/api/health\\status")]
+    [InlineData(true, "/reports/api/h%65alth")]
+    [InlineData(false, "/reports/api/h%65alth")]
+    [InlineData(true, "/reports/api/health.")]
+    [InlineData(false, "/reports/api/health.")]
+    [InlineData(true, "/reports/api/health/status.")]
+    [InlineData(false, "/reports/api/health/status.")]
     public async Task should_require_a_canonical_path(bool useRules, string target)
     {
         var harness = Deployment(useRules);
@@ -51,6 +65,36 @@ public class when_resolving_public_routes(
         }
     }
 
+    [Theory]
+    [InlineData(true, "/reports/")]
+    [InlineData(false, "/reports/")]
+    [InlineData(true, "/reports/api/health/deeper/path")]
+    [InlineData(false, "/reports/api/health/deeper/path")]
+    [InlineData(true, "http://localhost/reports/api/health")]
+    [InlineData(false, "http://localhost/reports/api/health")]
+    [InlineData(true, "http://localhost/reports")]
+    [InlineData(false, "http://localhost/reports")]
+    public async Task should_serve_a_canonical_target_in_any_valid_form(bool useRules, string target)
+    {
+        var harness = Deployment(useRules);
+        harness.ClearOrigins();
+        var status = await harness.Raw("GET", target, "localhost", authenticated: false);
+        Assert.Equal(HttpStatusCode.OK, status);
+    }
+
+    [Theory]
+    [InlineData(true, "/open/page", HttpStatusCode.OK)]
+    [InlineData(false, "/open/page", HttpStatusCode.OK)]
+    [InlineData(true, "/open//page", HttpStatusCode.NotFound)]
+    [InlineData(false, "/open//page", HttpStatusCode.NotFound)]
+    public async Task should_apply_the_same_check_without_a_stripped_prefix(bool useRules, string target, HttpStatusCode expected)
+    {
+        var harness = Deployment(useRules);
+        harness.ClearOrigins();
+        var status = await harness.Raw("GET", target, "portal.example.test", authenticated: false);
+        Assert.Equal(expected, status);
+    }
+
     PublicRoutes Deployment(bool useRules) => useRules ? withRules : withoutRules;
 
     /// <summary>The public-route deployment with forwarding rules.</summary>
@@ -69,6 +113,7 @@ public class when_resolving_public_routes(
             base.AddSettings(settings);
             const string reports = $"{C.AuthProxy.SectionKey}:Services:reports";
             settings[$"{reports}:AnonymousPaths:2"] = ReportsPrefix;
+            settings[$"{C.AuthProxy.SectionKey}:Services:portal:AnonymousPaths:0"] = "/open";
             settings[$"{reports}:PassCallerAuthorizationPaths:0"] = $"{ReportsPrefix}/api/health";
         }
     }

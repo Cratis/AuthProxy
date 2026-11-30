@@ -497,10 +497,16 @@ as the built-in invite, registration and authentication-UI paths.
 Because an entry covers everything below it, name the specific leaf path whenever a sibling under the
 same parent is not public.
 
-Send anonymous requests with a canonical path. AuthProxy checks both the incoming path and the path
-it will forward after any configured `StripPathPrefix`, even without forwarding rules. An exact match
-on a stripped service prefix can still forward to `/`. If the path does not agree with the selected
-route, AuthProxy returns `404` locally without trying another route or forwarding any headers.
+Send anonymous requests with a canonical path. A canonical path is the path exactly as sent, with no
+empty segments, no `.` or `..` segments, no encoded separators (`%2F`), no encoded unreserved characters
+(`%65` for `e`), no backslashes or `;` path parameters, and no segment ending in `.`. An absolute-form
+request target (`GET http://host/path`) is accepted when its path component is canonical. AuthProxy checks
+both the incoming path and the path it will forward after any configured `StripPathPrefix`, and applies
+this check even when the service declares no forwarding rules. An exact match on a stripped service
+prefix, with or without a trailing `/`, can still forward to `/`. If the path does not agree with the
+selected route, AuthProxy returns `404` locally without trying another route or forwarding any headers.
+A declared `AnonymousPaths` entry with a segment ending in `.` can never match a canonical path, so it
+stops AuthProxy at startup.
 The query string is not part of this check.
 
 ### What a valid entry looks like
@@ -517,6 +523,7 @@ would otherwise have meant one thing to the reader and another to the proxy:
 | Unrooted | `welcome` | Not a path prefix. |
 | An empty segment | `/a//b` | Not a legal route template. |
 | A `.` or `..` segment | `/public/../admin` | Reads as scoped to `/public` while naming `/admin`. Refused rather than resolved, so a prefix always means what it spells. |
+| A segment ending in `.` | `/public/release.` | No canonical request path can match it, so it stops AuthProxy at startup instead of silently answering `404`. |
 | Any character outside the permitted set | `/a{x}`, `/a*`, `/a?b`, `/a;b`, `/a:b`, `/a@b`, `/a\b` | `{`, `}` and `*` would make the router match `/aANYTHING/…` where the middlewares match only the literal. The rest are separators or delimiters to some parsers and literals to others. |
 | Percent-encoding | `/public%2fadmin`, `/public/%2e%2e/admin` | A prefix whose meaning depends on encoding cannot be reasoned about — and these are the classic separator-smuggling and traversal forms. |
 | Control characters or whitespace | `/a b`, `/a\tb` | Invisible differences between two entries that read identically, and the raw material of log and header injection. |
