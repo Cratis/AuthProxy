@@ -39,6 +39,14 @@ public static class BearerRouteClaims
     public const string ClientId = "urn:cratis:bearer:client-id";
 
     /// <summary>
+    /// The claim type for the credential identifier of the grant the token belongs to, as the issuer's introspection endpoint
+    /// reports it. Unlike <see cref="ClientId"/>, which every device of one client shares, it tells two pairings of the same
+    /// client apart. Present only on a route that requires an OAuth grant, and only after the issuer confirmed the token
+    /// is active.
+    /// </summary>
+    public const string CredentialId = "urn:cratis:bearer:credential-id";
+
+    /// <summary>
     /// The claim type for a granted scope. One claim per scope.
     /// </summary>
     public const string Scope = "urn:cratis:bearer:scope";

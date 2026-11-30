@@ -28,6 +28,21 @@ public sealed record BearerForwardedIdentity(
     internal ForwardedIdentity.ForwardedIdentityTrustedContext? TrustedContext { get; init; }
 
     /// <summary>
+    /// Adds the credential identifier of the grant the token belongs to, so the backend can tell two devices of one client apart.
+    /// </summary>
+    /// <param name="credentialId">The canonical credential identifier the issuer's introspection endpoint reported.</param>
+    /// <returns>This identity, with <see cref="BearerRouteClaims.CredentialId"/> in its principal.</returns>
+    /// <remarks>
+    /// The claim is part of the signed principal. It is written only from the issuer's own answer, never from a claim the
+    /// token carries, which AuthProxy strips for the whole <c language="text">urn:cratis:bearer:</c> namespace.
+    /// </remarks>
+    public BearerForwardedIdentity WithCredentialId(string credentialId)
+    {
+        Principal.Claims = [.. Principal.Claims.Where(_ => _.Type != BearerRouteClaims.CredentialId), new ClientPrincipalClaim { Type = BearerRouteClaims.CredentialId, Value = credentialId }];
+        return this;
+    }
+
+    /// <summary>
     /// Creates the forwarded identity for a successfully validated token.
     /// </summary>
     /// <param name="validation">The successful validation.</param>
