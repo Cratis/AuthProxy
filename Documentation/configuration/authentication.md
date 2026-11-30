@@ -1033,7 +1033,10 @@ A request accepted on a bearer route is forwarded to the service backend with:
 
 The principal also carries claims AuthProxy writes itself: `urn:cratis:bearer:issuer`, `urn:cratis:bearer:subject`
 (the token's own `sub`, kept when a mapping rewrites `sub`), `urn:cratis:bearer:client-id` and one
-`urn:cratis:bearer:scope` per scope. Exactly one `urn:cratis:bearer:resource` claim records the configured
+`urn:cratis:bearer:scope` per scope. On a route that requires an OAuth grant it also writes `urn:cratis:bearer:credential-id`,
+the credential identifier of the grant as the issuer's introspection endpoint reports it. Every device paired through one client
+shares the client id; the credential id is what tells two devices apart, and a backend that records or revokes
+per-device use keys on it. It comes only from the issuer's answer, never from the token, and is covered by the signed principal. Exactly one `urn:cratis:bearer:resource` claim records the configured
 resource audience that exactly matched the validated token's `aud`, before claim mappings. If several
 configured audiences match, AuthProxy chooses the ordinal-first match, independent of configuration or
 token order. Trailing slashes remain significant. With forwarded-identity signing enabled this claim is

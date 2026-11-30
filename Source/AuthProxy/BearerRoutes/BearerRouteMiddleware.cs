@@ -297,7 +297,7 @@ public class BearerRouteMiddleware(
         var trusted = BearerTokenValidator.TryReadStrictBearerToken(context.Request, out var token)
             ? new OAuthGrantEvidence(route, (timeProvider ?? TimeProvider.System).GetUtcNow()).Create(token, validation, activity)
             : null;
-        if (trusted is not null) return BearerForwardedIdentity.From(validation, route) with { TrustedContext = trusted };
+        if (trusted is not null) return BearerForwardedIdentity.From(validation, route).WithCredentialId(activity.Credential!.CredentialId) with { TrustedContext = trusted };
         BearerChallenge.Write(context, BearerTokenValidation.Refused(BearerTokenValidationStatus.Invalid, "The OAuth grant evidence is unavailable."), route);
         return null;
     }
