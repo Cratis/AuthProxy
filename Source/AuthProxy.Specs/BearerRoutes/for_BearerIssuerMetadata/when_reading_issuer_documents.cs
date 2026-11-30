@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Cratis.AuthProxy.BearerRoutes.for_BearerIssuerMetadata;
@@ -258,8 +259,7 @@ public class when_reading_issuer_documents : Specification
     {
         using var rsa = RSA.Create(1024);
         var key = rsa.ExportParameters(false);
-        var padded = new byte[256];
-        key.Modulus!.CopyTo(padded, padded.Length - key.Modulus.Length);
+        var padded = Pad(key.Modulus!, 256);
 
         var keys = await ReadKeys(RsaObject(padded, key.Exponent!, "padded"));
 
@@ -284,15 +284,55 @@ public class when_reading_issuer_documents : Specification
 
         var keys = await ReadKeys(RsaObject(rsa, "matching", Certificate(rsa)));
 
-        keys!.Single().KeyId.ShouldEqual("matching");
+        Assert.IsType<X509SecurityKey>(keys!.Single()).KeyId.ShouldEqual("matching");
     }
 
     [Fact]
-    public async Task should_skip_a_malformed_key_without_losing_the_rest_of_the_set()
+    public async Task should_refuse_a_token_signed_with_an_expired_certificate_backed_key()
     {
-        const string malformed = """{"kty":"RSA","use":"sig","kid":"broken","n":"!!not-base64!!","e":"AQAB"}""";
+        using var rsa = RSA.Create(2048);
+        var keys = await ReadKeys(RsaObject(rsa, "expired", Certificate(rsa, daysUntilExpiry: -1)));
+        var handler = new JsonWebTokenHandler();
+        var token = handler.CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = IssuerName,
+            Audience = "api",
+            SigningCredentials = new SigningCredentials(new RsaSecurityKey(rsa) { KeyId = "expired" }, SecurityAlgorithms.RsaSha256),
+        });
 
+        var result = await handler.ValidateTokenAsync(token, new TokenValidationParameters
+        {
+            IssuerSigningKeys = keys,
+            ValidateIssuerSigningKey = true,
+            ValidIssuer = IssuerName,
+            ValidAudience = "api",
+        });
+
+        Assert.IsType<SecurityTokenInvalidSigningKeyException>(result.Exception);
+    }
+
+    [Theory]
+    [InlineData("""{"kty":"RSA","use":"sig","kid":"broken","n":"!!not-base64!!","e":"AQAB"}""")]
+    [InlineData("""{"kty":"RSA","use":"sig","kid":"broken","n":42,"e":"AQAB"}""")]
+    [InlineData("true")]
+    public async Task should_skip_a_malformed_key_without_losing_the_rest_of_the_set(string malformed)
+    {
         var keys = await ReadKeys(malformed, KeyObject(2048, "good"));
+
+        keys!.Single().KeyId.ShouldEqual("good");
+    }
+
+    [Theory]
+    [InlineData(1025, 3)]
+    [InlineData(256, 9)]
+    public async Task should_skip_an_rsa_key_with_oversized_parameters(int modulusBytes, int exponentBytes)
+    {
+        using var rsa = RSA.Create(2048);
+        var key = rsa.ExportParameters(false);
+        var modulus = Pad(key.Modulus!, modulusBytes);
+        var exponent = Pad(key.Exponent!, exponentBytes);
+
+        var keys = await ReadKeys(RsaObject(modulus, exponent, "oversize"), RsaObject(key.Modulus!, key.Exponent!, "good"));
 
         keys!.Single().KeyId.ShouldEqual("good");
     }
@@ -343,10 +383,18 @@ public class when_reading_issuer_documents : Specification
         return await metadata.GetSigningKeys(_issuer, TestContext.Current.CancellationToken);
     }
 
-    static string Certificate(RSA rsa)
+    static byte[] Pad(byte[] value, int size)
+    {
+        var padded = new byte[size];
+        value.CopyTo(padded, size - value.Length);
+        return padded;
+    }
+
+    static string Certificate(RSA rsa, int daysUntilExpiry = 1)
     {
         var request = new CertificateRequest("CN=issuer.example.test", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        var expiry = DateTimeOffset.UtcNow.AddDays(daysUntilExpiry);
+        using var certificate = request.CreateSelfSigned(expiry.AddDays(-2), expiry);
         return Convert.ToBase64String(certificate.RawData);
     }
 

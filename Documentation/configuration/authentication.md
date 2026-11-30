@@ -957,8 +957,12 @@ A token is accepted only when all of these hold:
   `https://www.example.com` (scheme, host and optional port; no path, wildcard, query, fragment or user
   information; plain HTTP only for a loopback development issuer). An unusable value makes the route unusable.
   Upgrade note: an issuer whose keys were previously read from another origin stops working until that origin is set as
-  its `TrustedKeyOrigin`. A refused key address, or a key set without a usable `RS256` (2048-bit or larger) or `ES256`
-  key, is logged as a warning and the last trusted keys stay in use. Both reads require HTTPS except for supported loopback development issuers, never follow redirects, and are limited
+  its `TrustedKeyOrigin`. RSA keys need a modulus of at least 2048 bits. Before import, the decoded modulus and
+  exponent are limited to 1024 and 8 bytes respectively. An RSA certificate supplied in `x5c` must match the published
+  public key; its validity period is checked during token validation. `ES256` keys must use P-256. AuthProxy skips
+  invalid entries individually. If the key address is refused or no usable keys remain, AuthProxy logs a warning
+  and keeps the last trusted keys. Both reads require HTTPS except for supported loopback development issuers,
+  never follow redirects, and are limited
   to 64 KiB and 10 seconds per response. Signing keys are cached and refreshed periodically,
   and a token naming an unknown key triggers a refresh at most every 30 seconds per issuer, so key rotation needs
   no restart. An allowed refresh completes before validation is retried in the same request. Known-key lookups

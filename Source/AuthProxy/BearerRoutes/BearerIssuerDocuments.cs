@@ -42,7 +42,7 @@ internal sealed class BearerIssuerDocuments(IHttpClientFactory httpClientFactory
         }
 
         var json = await ReadDocument(client, keyAddress, cancellationToken);
-        var keys = BearerSigningKeyImport.Import(JsonWebKeySet.Create(json));
+        var keys = BearerSigningKeyImport.Import(json);
         if (keys.Count == 0)
         {
             logger.IssuerKeySetEmpty(issuer.Issuer, issuer.MetadataAddress);
