@@ -35,14 +35,21 @@ internal sealed class BearerIssuerDocuments(IHttpClientFactory httpClientFactory
             return null;
         }
 
-        if (!TryGetKeyAddress(metadata.RootElement, metadataAddress, out var keyAddress))
+        if (!TryGetKeyAddress(metadata.RootElement, metadataAddress, issuer, out var keyAddress))
         {
+            logger.IssuerKeyAddressRefused(issuer.Issuer, issuer.MetadataAddress);
             return null;
         }
 
         var json = await ReadDocument(client, keyAddress, cancellationToken);
         var keys = JsonWebKeySet.Create(json).GetSigningKeys();
-        return keys.Count > 0 ? [.. keys] : null;
+        if (keys.Count == 0)
+        {
+            logger.IssuerKeySetEmpty(issuer.Issuer, issuer.MetadataAddress);
+            return null;
+        }
+
+        return [.. keys];
     }
 
     static async Task<string> ReadDocument(HttpClient client, Uri address, CancellationToken cancellationToken)
@@ -62,7 +69,7 @@ internal sealed class BearerIssuerDocuments(IHttpClientFactory httpClientFactory
         BearerRouteTable.TryParseAuthorityUri(issuer.MetadataAddress, out address, out var isLoopbackHttp)
         && !(issuer.RequireHttps && isLoopbackHttp);
 
-    static bool TryGetKeyAddress(JsonElement root, Uri metadataAddress, out Uri keyAddress)
+    static bool TryGetKeyAddress(JsonElement root, Uri metadataAddress, ResolvedBearerIssuer issuer, out Uri keyAddress)
     {
         keyAddress = default!;
         var value = ReadString(root, "jwks_uri");
@@ -72,7 +79,7 @@ internal sealed class BearerIssuerDocuments(IHttpClientFactory httpClientFactory
         }
 
         keyAddress = address;
-        return IsRequestAddress(address) && HasSameOrigin(metadataAddress, address);
+        return IsRequestAddress(address) && IsPermittedOrigin(metadataAddress, address, issuer);
     }
 
     static string? ReadString(JsonElement root, string name) =>
@@ -80,8 +87,10 @@ internal sealed class BearerIssuerDocuments(IHttpClientFactory httpClientFactory
 
     static bool IsRequestAddress(Uri address) => address.UserInfo.Length == 0 && address.Fragment.Length == 0;
 
-    static bool HasSameOrigin(Uri left, Uri right) =>
-        left.Scheme == right.Scheme
-        && left.Port == right.Port
-        && string.Equals(left.IdnHost, right.IdnHost, StringComparison.OrdinalIgnoreCase);
+    static bool IsPermittedOrigin(Uri metadataAddress, Uri keyAddress, ResolvedBearerIssuer issuer)
+    {
+        var origin = BearerRouteTable.OriginOf(keyAddress);
+        return string.Equals(origin, BearerRouteTable.OriginOf(metadataAddress), StringComparison.Ordinal)
+            || string.Equals(origin, issuer.TrustedKeyOrigin, StringComparison.Ordinal);
+    }
 }

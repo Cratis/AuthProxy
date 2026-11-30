@@ -951,8 +951,12 @@ A token is accepted only when all of these hold:
 - Its `iss` is exactly one of the route's issuers.
 - Its signature verifies against a key in the issuer's JWKS. The metadata document (RFC 8414, or OpenID Connect
   discovery) must name exactly the configured issuer before AuthProxy reads the keys. The advertised `jwks_uri`
-  must be absolute and use the same scheme, host and effective port as the configured metadata address. Both
-  reads require HTTPS except for supported loopback development issuers, never follow redirects, and are limited
+  must be absolute, free of user information and fragment, and use the same scheme, host and effective port as the
+  configured metadata address, or exactly the issuer's optional `TrustedKeyOrigin`. Set `TrustedKeyOrigin` only for a
+  provider that publishes keys from a different origin than its metadata: an absolute origin such as
+  `https://www.example.com` (scheme, host and optional port; no path, wildcard, query, fragment or user
+  information; plain HTTP only for a loopback development issuer). An unusable value makes the route unusable.
+  A refused key address or an empty key set is logged as a warning. Both reads require HTTPS except for supported loopback development issuers, never follow redirects, and are limited
   to 64 KiB and 10 seconds per response. Signing keys are cached and refreshed periodically,
   and a token naming an unknown key triggers a refresh at most every 30 seconds per issuer, so key rotation needs
   no restart. An allowed refresh completes before validation is retried in the same request. Known-key lookups
