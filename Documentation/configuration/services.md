@@ -497,6 +497,12 @@ as the built-in invite, registration and authentication-UI paths.
 Because an entry covers everything below it, name the specific leaf path whenever a sibling under the
 same parent is not public.
 
+Send anonymous requests with a canonical path. AuthProxy checks both the incoming path and the path
+it will forward after any configured `StripPathPrefix`, even without forwarding rules. An exact match
+on a stripped service prefix can still forward to `/`. If the path does not agree with the selected
+route, AuthProxy returns `404` locally without trying another route or forwarding any headers.
+The query string is not part of this check.
+
 ### What a valid entry looks like
 
 An entry must be a rooted path whose segments are made only of the characters `A–Z`, `a–z`, `0–9`, `-`,

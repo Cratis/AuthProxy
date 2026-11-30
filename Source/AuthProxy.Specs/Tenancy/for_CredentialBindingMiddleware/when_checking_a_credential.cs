@@ -152,7 +152,7 @@ public class when_checking_a_credential : Specification
 
     static void SetRoute(HttpContext context, string? policy)
     {
-        var route = new RouteConfig { RouteId = "app", ClusterId = "app", AuthorizationPolicy = policy };
+        var route = new RouteConfig { RouteId = "app", ClusterId = "app", AuthorizationPolicy = policy, Metadata = new Dictionary<string, string> { [AnonymousPaths.PathPrefixMetadataKey] = "/public" } };
         context.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(new RouteModel(route, new ClusterState("app"), HttpTransformer.Default)), "proxied"));
     }
 

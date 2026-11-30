@@ -3,6 +3,7 @@
 
 using System.Runtime.CompilerServices;
 using Cratis.AuthProxy.ReverseProxy;
+using Microsoft.AspNetCore.Http.Features;
 using Yarp.ReverseProxy.Model;
 using C = Cratis.AuthProxy.Configuration;
 
@@ -28,6 +29,9 @@ namespace Cratis.AuthProxy;
 /// </remarks>
 public static class AnonymousPaths
 {
+    /// <summary>The route metadata key for the selected anonymous path's declared prefix.</summary>
+    internal const string PathPrefixMetadataKey = "Cratis.AuthProxy.AnonymousPathPrefix";
+
     /// <summary>The route metadata key marking an anonymous route whose caller Authorization header is forwarded.</summary>
     internal const string PassCallerAuthorizationMetadataKey = "Cratis.AuthProxy.PassCallerAuthorization";
 
@@ -155,7 +159,8 @@ public static class AnonymousPaths
 
     /// <summary>Captures the authoritative route disposition after routing, before any bearer inspection.</summary>
     /// <param name="context">The routed request.</param>
-    internal static void CaptureRouteDisposition(HttpContext context) => _ = Disposition(context);
+    /// <returns>False when the selected route must be refused locally.</returns>
+    internal static bool TryCaptureRouteDisposition(HttpContext context) => !Disposition(context).Refused;
 
     /// <summary>Restores the selected endpoint after the static-file middleware has had an endpoint-free request.</summary>
     /// <param name="context">The routed request.</param>
@@ -179,13 +184,52 @@ public static class AnonymousPaths
             route?.AuthorizationPolicy,
             MicroserviceReverseProxyConfigProvider.AnonymousAuthorizationPolicy,
             StringComparison.OrdinalIgnoreCase);
-        var passthrough = anonymous
-            && route?.Metadata is { } metadata
-            && metadata.TryGetValue(PassCallerAuthorizationMetadataKey, out var value)
-            && string.Equals(value, bool.TrueString, StringComparison.OrdinalIgnoreCase);
-        disposition = new RouteDisposition(endpoint, anonymous, passthrough);
+        var metadata = route?.Metadata;
+        var refused = anonymous && !MatchesSelectedRoute(context.Request, metadata);
+        var accepted = anonymous && !refused;
+        var passthrough = accepted && string.Equals(
+            metadata?.GetValueOrDefault(PassCallerAuthorizationMetadataKey),
+            bool.TrueString,
+            StringComparison.OrdinalIgnoreCase);
+        disposition = new RouteDisposition(endpoint, accepted, passthrough, refused);
         context.Items[_routeDispositionKey] = disposition;
         return disposition;
+    }
+
+    static bool MatchesSelectedRoute(HttpRequest request, IReadOnlyDictionary<string, string>? metadata)
+    {
+        if (metadata is null || !metadata.TryGetValue(PathPrefixMetadataKey, out var prefix))
+        {
+            return false;
+        }
+
+        return MatchesIncomingPath(request, prefix)
+            && MatchesMappedPath(request.Path, prefix, metadata.GetValueOrDefault(ServiceRoutes.StripPathPrefixMetadataKey));
+    }
+
+    static bool MatchesIncomingPath(HttpRequest request, PathString prefix) =>
+        request.Path.StartsWithSegments(prefix) && ForwardingPathPolicy.IsUnambiguous(request.Path) && MatchesRequestTarget(request);
+
+    static bool MatchesMappedPath(PathString path, PathString prefix, string? stripPrefix)
+    {
+        var mappedPrefix = ForwardingPathPolicy.EffectivePath(prefix, stripPrefix);
+        var mappedPath = ForwardingPathPolicy.EffectivePath(path, stripPrefix);
+        return ForwardingPathPolicy.IsUnambiguous(mappedPath)
+            && (mappedPrefix == "/" || mappedPath.StartsWithSegments(mappedPrefix));
+    }
+
+    static bool MatchesRequestTarget(HttpRequest request)
+    {
+        var target = request.HttpContext.Features.Get<IHttpRequestFeature>()?.RawTarget;
+        if (string.IsNullOrEmpty(target))
+        {
+            return true;
+        }
+
+        var queryIndex = target.IndexOf('?');
+        var rawPath = queryIndex < 0 ? target.AsSpan() : target.AsSpan(0, queryIndex);
+        return rawPath.SequenceEqual(request.Path.ToUriComponent())
+            || rawPath.SequenceEqual((request.PathBase + request.Path).ToUriComponent());
     }
 
     static string[] Resolve(C.AuthProxy config) =>
@@ -193,5 +237,5 @@ public static class AnonymousPaths
             .SelectMany(For)
             .Distinct(StringComparer.OrdinalIgnoreCase)];
 
-    sealed record RouteDisposition(Endpoint? Endpoint, bool Anonymous, bool PassesCallerAuthorization);
+    sealed record RouteDisposition(Endpoint? Endpoint, bool Anonymous, bool PassesCallerAuthorization, bool Refused);
 }

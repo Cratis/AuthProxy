@@ -27,6 +27,7 @@ public class a_proxied_request : Specification
     protected async Task Apply()
     {
         var http = new DefaultHttpContext();
+        http.Request.Path = "/orders";
         if (_authenticated)
         {
             http.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity("test"));
@@ -57,7 +58,11 @@ public class a_proxied_request : Specification
                 RouteId = "route",
                 ClusterId = "cluster",
                 AuthorizationPolicy = MicroserviceReverseProxyConfigProvider.AnonymousAuthorizationPolicy,
-                Metadata = new Dictionary<string, string> { [AnonymousPaths.PassCallerAuthorizationMetadataKey] = bool.TrueString }
+                Metadata = new Dictionary<string, string>
+                {
+                    [AnonymousPaths.PathPrefixMetadataKey] = "/orders",
+                    [AnonymousPaths.PassCallerAuthorizationMetadataKey] = bool.TrueString
+                }
             }
             : new RouteConfig { RouteId = "route", ClusterId = "cluster" };
         var route = new RouteModel(routeConfig, new ClusterState("cluster"), HttpTransformer.Default);

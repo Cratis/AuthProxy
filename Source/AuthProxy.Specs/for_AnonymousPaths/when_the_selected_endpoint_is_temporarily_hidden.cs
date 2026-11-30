@@ -23,18 +23,23 @@ public class when_the_selected_endpoint_is_temporarily_hidden : Specification
                 RouteId = "passthrough",
                 ClusterId = "app",
                 AuthorizationPolicy = MicroserviceReverseProxyConfigProvider.AnonymousAuthorizationPolicy,
-                Metadata = new Dictionary<string, string> { [AnonymousPaths.PassCallerAuthorizationMetadataKey] = bool.TrueString }
+                Metadata = new Dictionary<string, string>
+                {
+                    [AnonymousPaths.PathPrefixMetadataKey] = "/public",
+                    [AnonymousPaths.PassCallerAuthorizationMetadataKey] = bool.TrueString
+                }
             },
             new ClusterState("app"),
             HttpTransformer.Default);
         _selected = new Endpoint(null, new EndpointMetadataCollection(route), "passthrough");
         _context = new DefaultHttpContext();
+        _context.Request.Path = "/public";
         _context.SetEndpoint(_selected);
     }
 
     void Because()
     {
-        AnonymousPaths.CaptureRouteDisposition(_context);
+        AnonymousPaths.TryCaptureRouteDisposition(_context);
         _context.SetEndpoint(null);
         _anonymous = AnonymousPaths.IsAnonymousRoute(_context);
         _passthrough = AnonymousPaths.PassesCallerAuthorization(_context);
