@@ -1,6 +1,12 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+
 namespace Cratis.AuthProxy.Security.for_ForwardingPaths;
 
 /// <summary>Checks public routing against an origin that applies its own path normalization.</summary>
@@ -12,6 +18,7 @@ public class when_resolving_public_routes(
     : IClassFixture<when_resolving_public_routes.WithRules>, IClassFixture<when_resolving_public_routes.WithoutRules>
 {
     const string CallerAuthorization = "Bearer caller-value";
+    const string RawTargetModeHeader = "X-Test-Raw-Target-Mode";
 
     [Theory]
     [InlineData(true, "/reports/api/health//status")]
@@ -32,6 +39,8 @@ public class when_resolving_public_routes(
     [InlineData(false, "/reports/api/health.")]
     [InlineData(true, "/reports/api/health/status.")]
     [InlineData(false, "/reports/api/health/status.")]
+    [InlineData(true, "http://localhost/reports/api/h%65alth")]
+    [InlineData(false, "http://localhost/reports/api/h%65alth")]
     public async Task should_require_a_canonical_path(bool useRules, string target)
     {
         var harness = Deployment(useRules);
@@ -42,15 +51,20 @@ public class when_resolving_public_routes(
     }
 
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    public async Task should_preserve_the_destination_and_header_policy(bool useRules, bool passAuthorization)
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, true)]
+    public async Task should_preserve_the_destination_and_header_policy(bool useRules, bool passAuthorization, bool absoluteForm)
     {
         var harness = Deployment(useRules);
         harness.ClearOrigins();
-        var target = passAuthorization ? "/REPORTS/api/Health?view=a%2Fb" : "/reports";
+        var pathAndQuery = passAuthorization ? "/REPORTS/api/Health?view=a%2Fb" : "/reports";
+        var target = absoluteForm ? $"http://localhost{pathAndQuery}" : pathAndQuery;
         var status = await harness.Raw("GET", target, "localhost", authenticated: false, ("Authorization", CallerAuthorization));
 
         Assert.Equal(HttpStatusCode.OK, status);
@@ -70,11 +84,7 @@ public class when_resolving_public_routes(
     [InlineData(false, "/reports/")]
     [InlineData(true, "/reports/api/health/deeper/path")]
     [InlineData(false, "/reports/api/health/deeper/path")]
-    [InlineData(true, "http://localhost/reports/api/health")]
-    [InlineData(false, "http://localhost/reports/api/health")]
-    [InlineData(true, "http://localhost/reports")]
-    [InlineData(false, "http://localhost/reports")]
-    public async Task should_serve_a_canonical_target_in_any_valid_form(bool useRules, string target)
+    public async Task should_serve_canonical_paths_under_the_service_prefix(bool useRules, string target)
     {
         var harness = Deployment(useRules);
         harness.ClearOrigins();
@@ -95,6 +105,24 @@ public class when_resolving_public_routes(
         Assert.Equal(expected, status);
     }
 
+    [Theory]
+    [InlineData("null")]
+    [InlineData("empty")]
+    public async Task should_deny_a_request_without_an_original_target(string mode)
+    {
+        withoutRules.ClearOrigins();
+        var status = await withoutRules.Raw(
+            "GET",
+            "/reports/api/health",
+            "localhost",
+            authenticated: false,
+            (RawTargetModeHeader, mode),
+            ("Authorization", CallerAuthorization));
+
+        Assert.Equal(HttpStatusCode.NotFound, status);
+        withoutRules.AssertNoOrigins();
+    }
+
     PublicRoutes Deployment(bool useRules) => useRules ? withRules : withoutRules;
 
     /// <summary>The public-route deployment with forwarding rules.</summary>
@@ -108,6 +136,13 @@ public class when_resolving_public_routes(
     public abstract class PublicRoutes(bool useRules) : ForwardingPathHarness(normalizeReportsPaths: true, usePathRules: useRules)
     {
         /// <inheritdoc/>
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureTestServices(services => services.AddSingleton<IStartupFilter, OriginalTargetStartupFilter>());
+        }
+
+        /// <inheritdoc/>
         protected override void AddSettings(IDictionary<string, string?> settings)
         {
             base.AddSettings(settings);
@@ -116,5 +151,23 @@ public class when_resolving_public_routes(
             settings[$"{C.AuthProxy.SectionKey}:Services:portal:AnonymousPaths:0"] = "/open";
             settings[$"{reports}:PassCallerAuthorizationPaths:0"] = $"{ReportsPrefix}/api/health";
         }
+    }
+
+    sealed class OriginalTargetStartupFilter : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((context, continuation) =>
+            {
+                if (context.Request.Headers.TryGetValue(RawTargetModeHeader, out var mode))
+                {
+                    context.Request.Headers.Remove(RawTargetModeHeader);
+                    context.Features.GetRequiredFeature<IHttpRequestFeature>().RawTarget = mode == "null" ? null! : string.Empty;
+                }
+
+                return continuation(context);
+            });
+            next(app);
+        };
     }
 }

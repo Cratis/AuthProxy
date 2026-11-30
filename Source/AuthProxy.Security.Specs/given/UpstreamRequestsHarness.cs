@@ -117,6 +117,7 @@ public class UpstreamRequestsHarness : WebApplicationFactory<Program>
     /// <inheritdoc/>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        TestServerRequestTarget.Configure(builder);
         builder
             .UseEnvironment("Production")
             .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>

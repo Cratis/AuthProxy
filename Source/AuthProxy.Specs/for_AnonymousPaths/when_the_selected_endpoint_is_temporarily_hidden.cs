@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.AuthProxy.ReverseProxy;
+using Microsoft.AspNetCore.Http.Features;
 using Yarp.ReverseProxy.Configuration;
 using Yarp.ReverseProxy.Forwarder;
 using Yarp.ReverseProxy.Model;
@@ -34,6 +35,7 @@ public class when_the_selected_endpoint_is_temporarily_hidden : Specification
         _selected = new Endpoint(null, new EndpointMetadataCollection(route), "passthrough");
         _context = new DefaultHttpContext();
         _context.Request.Path = "/public";
+        _context.Features.GetRequiredFeature<IHttpRequestFeature>().RawTarget = "/public";
         _context.SetEndpoint(_selected);
     }
 

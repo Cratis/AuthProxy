@@ -3,6 +3,7 @@
 
 using Cratis.AuthProxy.AccessTokens;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Http.Features;
 using Yarp.ReverseProxy.Configuration;
 using Yarp.ReverseProxy.Forwarder;
 using Yarp.ReverseProxy.Model;
@@ -28,6 +29,7 @@ public class a_proxied_request : Specification
     {
         var http = new DefaultHttpContext();
         http.Request.Path = "/orders";
+        http.Features.GetRequiredFeature<IHttpRequestFeature>().RawTarget = "/orders";
         if (_authenticated)
         {
             http.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity("test"));

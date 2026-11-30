@@ -503,10 +503,9 @@ empty segments, no `.` or `..` segments, no encoded separators (`%2F`), no encod
 request target (`GET http://host/path`) is accepted when its path component is canonical. AuthProxy checks
 both the incoming path and the path it will forward after any configured `StripPathPrefix`, and applies
 this check even when the service declares no forwarding rules. An exact match on a stripped service
-prefix, with or without a trailing `/`, can still forward to `/`. If the path does not agree with the
-selected route, AuthProxy returns `404` locally without trying another route or forwarding any headers.
-A declared `AnonymousPaths` entry with a segment ending in `.` can never match a canonical path, so it
-stops AuthProxy at startup.
+prefix, with or without a trailing `/`, can still forward to `/`. If the original request target is
+unavailable or the path does not agree with the selected route, AuthProxy returns `404` locally without
+trying another route or forwarding any headers.
 The query string is not part of this check.
 
 ### What a valid entry looks like
@@ -531,10 +530,11 @@ would otherwise have meant one thing to the reader and another to the proxy:
 | A path AuthProxy answers itself | `/.cratis`, `/.cratis/token`, `/_pages`, `/invite`, `/register`, `/signin-microsoft` | These do not become "more public" — they take the endpoint *away* from AuthProxy and hand it to a backend. |
 
 A dot *inside* a segment is fine, so `/.well-known/acme-challenge` and `/public/health.json` are both
-valid. Only a segment that is exactly `.` or `..` is refused.
+valid. AuthProxy refuses segments that are exactly `.` or `..`. A declaration with any other segment
+ending in `.` fails startup validation because no canonical path can match it.
 
-A refused entry is reported at startup as a warning naming the entry and the reason, so a declared path
-that still returns the selection page can be diagnosed from the log rather than by inspection.
+Other refused entries are reported at startup as warnings naming the entry and the reason. Their paths
+remain authenticated.
 
 `/api` chooses the endpoint the same way the authenticated routes do: a prefix under `/api` is served by
 the service's `Backend`, anything else by its `Frontend`, falling back to whichever endpoint the service

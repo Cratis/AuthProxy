@@ -226,7 +226,7 @@ public static class AnonymousPaths
         var target = request.HttpContext.Features.Get<IHttpRequestFeature>()?.RawTarget;
         if (string.IsNullOrEmpty(target))
         {
-            return true;
+            return false;
         }
 
         var rawPath = OriginalPath(target);
