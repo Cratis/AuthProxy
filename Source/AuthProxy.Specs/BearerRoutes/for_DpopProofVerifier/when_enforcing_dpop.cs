@@ -7,6 +7,7 @@ using Cratis.AuthProxy.ForwardedIdentity;
 
 namespace Cratis.AuthProxy.BearerRoutes.for_DpopProofVerifier;
 
+[PerFactSpecificationLifecycle]
 public class when_enforcing_dpop : given_a_dpop_gate
 {
     [Fact]

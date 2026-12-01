@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 
 namespace Cratis.AuthProxy.ErrorPages.for_ErrorPageProvider;
 
+[PerFactSpecificationLifecycle]
 public class when_page_has_relative_assets : Specification
 {
     ErrorPageProvider _provider;

@@ -3,6 +3,7 @@
 
 namespace Cratis.AuthProxy.BearerRoutes.for_DpopProofVerifier;
 
+[PerFactSpecificationLifecycle]
 public class when_proof_precedes_scope_step_up : given_a_dpop_gate
 {
     void Establish()

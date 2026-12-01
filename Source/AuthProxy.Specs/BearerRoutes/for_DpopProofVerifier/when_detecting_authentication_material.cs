@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Cratis.AuthProxy.BearerRoutes.for_DpopProofVerifier;
 
+[PerFactSpecificationLifecycle]
 public class when_detecting_authentication_material : given_a_dpop_gate
 {
     [Theory]

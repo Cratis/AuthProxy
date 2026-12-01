@@ -3,6 +3,7 @@
 
 namespace Cratis.AuthProxy.ReverseProxy.for_ServiceRoutes;
 
+[PerFactSpecificationLifecycle]
 public class when_query_selectors_compete : given.services_routed_by_host_and_path
 {
     [Theory]

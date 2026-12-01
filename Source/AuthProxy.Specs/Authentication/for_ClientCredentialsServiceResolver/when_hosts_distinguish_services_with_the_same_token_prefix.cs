@@ -3,6 +3,7 @@
 
 namespace Cratis.AuthProxy.Authentication.for_ClientCredentialsServiceResolver;
 
+[PerFactSpecificationLifecycle]
 public class when_hosts_distinguish_services_with_the_same_token_prefix : Specification
 {
     ClientCredentialsServiceResolver _resolver;

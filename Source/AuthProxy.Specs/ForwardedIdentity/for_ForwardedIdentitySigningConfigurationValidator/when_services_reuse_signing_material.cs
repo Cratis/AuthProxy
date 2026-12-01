@@ -3,6 +3,7 @@
 
 namespace Cratis.AuthProxy.ForwardedIdentity.for_ForwardedIdentitySigningConfigurationValidator;
 
+[PerFactSpecificationLifecycle]
 public class when_services_reuse_signing_material : given.a_signing_configuration
 {
     [Theory]
