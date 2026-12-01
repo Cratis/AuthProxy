@@ -3,6 +3,7 @@
 
 namespace Cratis.AuthProxy.ReverseProxy.for_ForwardingPathMiddleware;
 
+[PerFactSpecificationLifecycle]
 public class when_the_policy_admits : given.a_forwarding_request
 {
     [Fact]

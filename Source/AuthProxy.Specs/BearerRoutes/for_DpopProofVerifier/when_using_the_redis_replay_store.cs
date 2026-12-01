@@ -6,6 +6,7 @@ using StackExchange.Redis;
 
 namespace Cratis.AuthProxy.BearerRoutes.for_DpopProofVerifier;
 
+[PerFactSpecificationLifecycle]
 public class when_using_the_redis_replay_store : given_a_dpop_gate
 {
     IDatabase _database;

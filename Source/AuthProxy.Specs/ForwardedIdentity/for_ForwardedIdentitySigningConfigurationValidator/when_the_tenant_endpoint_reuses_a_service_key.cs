@@ -3,6 +3,7 @@
 
 namespace Cratis.AuthProxy.ForwardedIdentity.for_ForwardedIdentitySigningConfigurationValidator;
 
+[PerFactSpecificationLifecycle]
 public class when_the_tenant_endpoint_reuses_a_service_key : given.a_signing_configuration
 {
     [Theory]

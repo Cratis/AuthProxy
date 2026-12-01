@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Cratis.AuthProxy.Authentication.for_AuthenticationServiceCollectionExtensions;
 
+[PerFactSpecificationLifecycle]
 public class when_no_provider_is_configured : Specification
 {
     RedirectContext<CookieAuthenticationOptions> _redirectContext;

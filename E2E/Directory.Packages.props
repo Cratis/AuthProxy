@@ -5,6 +5,6 @@
     </PropertyGroup>
     <ItemGroup>
         <!-- Pin: the lane intentionally fails when Arc's wire format drifts away from what AuthProxy forwards. -->
-        <PackageVersion Include="Cratis.Arc" Version="22.186.2" />
+        <PackageVersion Include="Cratis.Arc" Version="25.5.0" />
     </ItemGroup>
 </Project>

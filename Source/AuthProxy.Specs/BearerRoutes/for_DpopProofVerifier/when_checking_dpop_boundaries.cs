@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.DataProtection;
 
 namespace Cratis.AuthProxy.BearerRoutes.for_DpopProofVerifier;
 
+[PerFactSpecificationLifecycle]
 public class when_checking_dpop_boundaries : given_a_dpop_gate
 {
     [Theory]

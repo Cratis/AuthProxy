@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 
 namespace Cratis.AuthProxy.AccessTokens.for_UserTokenSessions;
 
+[PerFactSpecificationLifecycle]
 public class when_a_provider_override_issues_its_cookie : given.a_sign_in_redeeming_its_code
 {
     [Theory]
