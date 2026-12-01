@@ -3,6 +3,7 @@
 
 namespace Cratis.AuthProxy.AccessTokens.for_UserTokenStore;
 
+[PerFactSpecificationLifecycle]
 public class when_a_provider_session_has_sliding_retention : given.a_user_token_store
 {
     [Theory]

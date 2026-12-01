@@ -3,6 +3,7 @@
 
 namespace Cratis.AuthProxy.ReverseProxy.for_ForwardingPathMiddleware;
 
+[PerFactSpecificationLifecycle]
 public class when_forwarding_rules_are_checked_after_prefix_stripping : given.a_forwarding_request
 {
     [Fact]

@@ -3,6 +3,7 @@
 
 namespace Cratis.AuthProxy.BearerRoutes.for_DpopProofVerifier;
 
+[PerFactSpecificationLifecycle]
 public class when_checking_claims_before_cryptography : given_a_signed_proof
 {
     [Theory]

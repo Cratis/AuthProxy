@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cratis.AuthProxy.BearerRoutes.for_BearerRouteMiddleware;
 
+[PerFactSpecificationLifecycle]
 public class when_enforcing_https : given_a_credential_dispatching_gate
 {
     void Establish() => Validator.Validate(Arg.Any<HttpRequest>(), Arg.Any<ResolvedBearerRoute>(), Arg.Any<CancellationToken>())

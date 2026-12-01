@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 
 namespace Cratis.AuthProxy.ErrorPages.for_ErrorPageProvider;
 
+[PerFactSpecificationLifecycle]
 public class when_page_is_not_found_on_disk : Specification
 {
     ErrorPageProvider _provider;

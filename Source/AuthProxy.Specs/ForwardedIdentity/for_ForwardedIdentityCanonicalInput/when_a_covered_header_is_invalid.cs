@@ -3,6 +3,7 @@
 
 namespace Cratis.AuthProxy.ForwardedIdentity.for_ForwardedIdentityCanonicalInput;
 
+[PerFactSpecificationLifecycle]
 public class when_a_covered_header_is_invalid : given.the_published_vector
 {
     [Theory]

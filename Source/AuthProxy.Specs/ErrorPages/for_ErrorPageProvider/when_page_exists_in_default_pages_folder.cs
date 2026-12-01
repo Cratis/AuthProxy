@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 
 namespace Cratis.AuthProxy.ErrorPages.for_ErrorPageProvider;
 
+[PerFactSpecificationLifecycle]
 public class when_page_exists_in_default_pages_folder : Specification
 {
     ErrorPageProvider _provider;

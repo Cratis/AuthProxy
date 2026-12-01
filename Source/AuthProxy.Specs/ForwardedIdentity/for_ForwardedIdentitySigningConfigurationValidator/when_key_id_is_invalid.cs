@@ -3,6 +3,7 @@
 
 namespace Cratis.AuthProxy.ForwardedIdentity.for_ForwardedIdentitySigningConfigurationValidator;
 
+[PerFactSpecificationLifecycle]
 public class when_key_id_is_invalid : given.a_signing_configuration
 {
     void Because() => Validate();

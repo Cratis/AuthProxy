@@ -3,6 +3,7 @@
 
 namespace Cratis.AuthProxy.ReverseProxy.for_ForwardingPathMiddleware;
 
+[PerFactSpecificationLifecycle]
 public class when_route_metadata_and_raw_selectors_disagree : given.a_forwarding_request
 {
     [Fact]

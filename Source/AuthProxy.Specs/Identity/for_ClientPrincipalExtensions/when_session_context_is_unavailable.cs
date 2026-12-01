@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication;
 
 namespace Cratis.AuthProxy.Identity.for_ClientPrincipalExtensions;
 
+[PerFactSpecificationLifecycle]
 public class when_session_context_is_unavailable : given.a_recorded_session
 {
     [Theory]
