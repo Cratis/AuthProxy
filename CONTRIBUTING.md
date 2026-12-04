@@ -2,6 +2,18 @@
 
 Build and test with `dotnet build` and `dotnet test` from the repository root. Pull requests are released by label: the description is published verbatim as the release note, following [the pull request template](https://github.com/Cratis/AuthProxy/blob/main/.github/pull_request_template.md).
 
+## The sign-in page's own specifications
+
+The sign-in selection page in `Source/Web` keeps its logic in pure modules, specified with Node's built-in test
+runner so they need nothing installed:
+
+```bash
+node --test Source/Web/specs/loginUrl.spec.ts
+```
+
+`package.json` carries no test script and no workflow runs these specifications yet, so run them with the command
+above alongside `dotnet test` when you change anything under `Source/Web/src`.
+
 ## Breaking release notes for path, forwarding and credential changes
 
 AuthProxy sits in front of all traffic to the applications behind it. A change to which requests it serves, forwards or refuses can break those applications without warning: their health checks stay green while real traffic fails. The release note is the only warning someone upgrading gets, so it has to say so.
