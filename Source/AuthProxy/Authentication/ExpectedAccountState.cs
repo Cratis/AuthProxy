@@ -9,15 +9,14 @@ namespace Cratis.AuthProxy.Authentication;
 /// <param name="ProviderKey">The provider key the hand-off named.</param>
 /// <param name="Subject">The provider subject the hand-off named.</param>
 /// <param name="Hint">The address or login the provider may be steered to, or empty.</param>
-/// <param name="ReturnUrl">The relative destination the original hand-off was heading to.</param>
 /// <param name="ExpiresAt">The time at which the protected browser state expires.</param>
 /// <remarks>
 /// It exists so <em>Use another account</em> cannot complete silently as a third wrong account: the retry carries the
-/// same check, and the account it names never travels in a URL.
+/// same check, and the account it names never travels in a URL. It holds only what the check needs — the destination
+/// of the retry comes from the link the page offers.
 /// </remarks>
 public sealed record ExpectedAccountState(
     string ProviderKey,
     string Subject,
     string Hint,
-    string ReturnUrl,
     DateTimeOffset ExpiresAt);

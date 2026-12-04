@@ -192,6 +192,10 @@ The callback is answered with `403` and `account-mismatch.html`. Before that:
 
 The cookie is stripped from every request forwarded to a service and deleted on logout.
 
+The retry does not have to be the page's own link. While that cookie is in the browser, a plain navigation that
+AuthProxy challenges directly — the case where exactly one provider is configured — carries the same check, so
+going back to the site after a refusal cannot sign the wrong account in either. Signing out clears it.
+
 If the binding is present but the callback resolves **no** canonical identity at all, the sign-in is
 refused the same way. There is no subject to compare, and a sign-in that cannot be shown to be the
 expected account is not it.

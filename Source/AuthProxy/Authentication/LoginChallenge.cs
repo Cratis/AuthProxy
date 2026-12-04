@@ -77,13 +77,15 @@ public static class LoginChallenge
             return;
         }
 
+        // The query hint is applied first so the hint a verified envelope discloses replaces it: both come from the
+        // hand-off, but only one of them is signed.
+        LoginHintChallenge.TryApply(context, properties);
         if (!await ExpectedAccountBinding.TryBind(context, authConfig, scheme, properties))
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             return;
         }
 
-        LoginHintChallenge.TryApply(context, properties);
         FreshAuthenticationChallenge.Apply(context, properties);
         await context.ChallengeAsync(scheme, properties);
     }

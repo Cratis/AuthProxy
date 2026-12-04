@@ -205,6 +205,15 @@ public class SelectProviderMiddleware(
             return;
         }
 
+        // A refused hand-off re-armed its check in the browser. This auto-challenge is the one way back into a
+        // sign-in that does not go through the login endpoint, so it has to carry the check too — otherwise simply
+        // navigating to the site after a refusal signs the wrong account in after all.
+        if (!await ExpectedAccountBinding.TryBind(context, authConfig.CurrentValue, scheme, properties))
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
         FreshAuthenticationChallenge.Apply(context, properties);
         await context.ChallengeAsync(scheme, properties);
     }

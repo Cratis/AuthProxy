@@ -46,7 +46,7 @@ internal static class ExpectedAccountMismatch
 
         TransientAuthenticationCookies.Clear(context.HttpContext);
         var returnUrl = RelativeRedirect.Resolve(context.Properties?.RedirectUri);
-        ReArm(context, expected, returnUrl, services);
+        ReArm(context, expected, services);
 
         // A sign-in surface is never embeddable: a page offering an account chooser inside somebody's frame is
         // clickjacking bait.
@@ -70,7 +70,7 @@ internal static class ExpectedAccountMismatch
         context.HandleResponse();
     }
 
-    static void ReArm(TicketReceivedContext context, ExpectedAccount expected, string returnUrl, IServiceProvider services)
+    static void ReArm(TicketReceivedContext context, ExpectedAccount expected, IServiceProvider services)
     {
         if (services.GetService<IExpectedAccountProtector>() is not { } protector)
         {
@@ -78,7 +78,7 @@ internal static class ExpectedAccountMismatch
         }
 
         var now = services.GetRequiredService<TimeProvider>().GetUtcNow();
-        var state = new ExpectedAccountState(expected.ProviderKey, expected.Subject, expected.Hint, returnUrl, now + RetryWindow);
+        var state = new ExpectedAccountState(expected.ProviderKey, expected.Subject, expected.Hint, now + RetryWindow);
         context.HttpContext.Response.Cookies.Append(Cookies.ExpectedAccount, protector.Protect(state), new CookieOptions
         {
             HttpOnly = true,

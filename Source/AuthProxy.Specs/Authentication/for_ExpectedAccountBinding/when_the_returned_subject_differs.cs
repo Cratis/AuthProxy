@@ -66,7 +66,7 @@ public class when_the_returned_subject_differs : Specification
     async Task should_re_arm_from_the_protected_cookie()
     {
         var properties = new Microsoft.AspNetCore.Authentication.AuthenticationProperties();
-        var state = new ExpectedAccountState(ProviderKey, Subject, "person.one@example.com", "/dashboard", DateTimeOffset.UtcNow.AddMinutes(5));
+        var state = new ExpectedAccountState(ProviderKey, Subject, "person.one@example.com", DateTimeOffset.UtcNow.AddMinutes(5));
 
         (await ExpectedAccountBinding.TryBind(
             given.a_hand_off.ReArmedWith(state),
