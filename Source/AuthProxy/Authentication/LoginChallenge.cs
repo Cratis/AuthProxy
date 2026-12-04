@@ -57,6 +57,13 @@ public static class LoginChallenge
             return;
         }
 
+        // Refused before the bounce, so a malformed hint never travels to the callback host either.
+        if (LoginHintChallenge.IsRefused(context))
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
         if (SignInCallbackHost.TryBuildLoginBounce(context, proxyConfig, scheme, returnUrl, out var bounce))
         {
             context.Response.Redirect(bounce);
@@ -67,6 +74,15 @@ public static class LoginChallenge
         if (!InvitationAuthenticationState.TryBindPendingInvitation(context, properties))
         {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
+
+        // The query hint is applied first so the hint a verified envelope discloses replaces it: both come from the
+        // hand-off, but only one of them is signed.
+        LoginHintChallenge.TryApply(context, properties);
+        if (!await ExpectedAccountBinding.TryBind(context, authConfig, scheme, properties))
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
             return;
         }
 

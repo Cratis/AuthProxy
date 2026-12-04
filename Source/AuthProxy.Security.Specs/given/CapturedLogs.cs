@@ -14,12 +14,16 @@ namespace Cratis.AuthProxy.Security.given;
 /// Logging is part of the operator-facing behavior when no trusted proxies are configured. These captures
 /// let specs check that startup and ignored-header warnings explain which settings to configure.
 /// </remarks>
-public sealed class CapturedLogs : ILoggerProvider
+/// <param name="minimumLevel">
+/// The lowest level recorded. Warnings and above by default; a spec showing that a value never reaches a log at all
+/// has to record every level, because "not logged" is only worth asserting against everything that is.
+/// </param>
+public sealed class CapturedLogs(LogLevel minimumLevel = LogLevel.Warning) : ILoggerProvider
 {
     readonly ConcurrentQueue<string> _messages = new();
 
     /// <inheritdoc/>
-    public ILogger CreateLogger(string categoryName) => new Sink(_messages);
+    public ILogger CreateLogger(string categoryName) => new Sink(_messages, minimumLevel);
 
     /// <inheritdoc/>
     public void Dispose()
@@ -38,12 +42,13 @@ public sealed class CapturedLogs : ILoggerProvider
     /// Records formatted messages into the owning capture.
     /// </summary>
     /// <param name="messages">Where to record them.</param>
-    sealed class Sink(ConcurrentQueue<string> messages) : ILogger
+    /// <param name="minimumLevel">The lowest level recorded.</param>
+    sealed class Sink(ConcurrentQueue<string> messages, LogLevel minimumLevel) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => null;
 
-        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= minimumLevel;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {

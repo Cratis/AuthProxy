@@ -22,6 +22,7 @@ condition is detected:
 | `not-authorized.html` | The caller is signed in but does not satisfy the claim requirements declared in [`Cratis:AuthProxy:Authorization`](authorization.md). | 403 |
 | `tenant-not-found.html` | The resolved tenant does not exist in the platform (see [Tenant verification](tenancy.md#tenant-verification)). | 404 |
 | `no-organization.html` | The caller is signed in and tenant resolutions are configured, but no tenant could be resolved and no lobby redirect applies (see [Tenancy](tenancy.md) and [Tenant selection](tenant-selection.md)). | 403 |
+| `account-mismatch.html` | A [sign-in hand-off](account-hand-off.md) named the account it expected and the identity provider returned a different one. No session is established. | 403 |
 | `select-tenant.html` | Tenant selection is enabled and the authenticated user has not selected a tenant yet. The page reads the `.cratis-tenants` cookie to render selectable tenants. | 200 |
 | `service-unavailable.html` | The tenant selection endpoint (`TenantsEndpoint`) could not be reached or did not return a usable answer, so the caller's tenants could not be determined. | 503 |
 | `invitation-expired.html` | An invite link was followed but the JWT token has passed its expiry time. | 401 |
@@ -91,6 +92,48 @@ login flow. See [Tenancy](tenancy.md) and [Tenant selection](tenant-selection.md
 Override it like any other page: place a `no-organization.html` in the directory that
 `Cratis:AuthProxy:PagesPath` points at. The page is served to any caller, so a script that fetches a
 protected path such as `/.cratis/me` receives this HTML with a `403`; check the response status before parsing it.
+
+It also carries a **Use another account** action, because one reason to land here is having signed in as the
+wrong account at a provider the browser holds several accounts at:
+
+```html
+<a class="button primary" href="{{useAnotherAccountUrl}}" {{useAnotherAccountHidden}}>Use another account</a>
+```
+
+See [Recovery substitutions](#recovery-substitutions). A replaced page without the tokens renders exactly as
+it did before.
+
+---
+
+## Different account page
+
+`account-mismatch.html` is served with a `403` when a [sign-in hand-off](account-hand-off.md) named the
+account it expected and the identity provider returned a different one. It is the only refusal whose remedy
+is the provider's own account chooser, so the page offers it, and it shows which account signed in and which
+was expected.
+
+Its tokens are `{{signedInAccount}}`, `{{signedInAccountHidden}}`, `{{expectedAccount}}`,
+`{{expectedAccountHidden}}` and the recovery pair below. Addresses are encoded exactly like the
+[invitation email substitutions](#invitation-email-substitutions); the `…Hidden` companion of each becomes the
+`hidden` attribute when there is no value to show, so the page stays static and script-free.
+
+---
+
+## Recovery substitutions
+
+`no-organization.html` and `account-mismatch.html` both receive:
+
+| Token | Value |
+|---|---|
+| `{{useAnotherAccountUrl}}` | A login URL for the provider in question, with `select_account=1` so its chooser is shown, and — on the mismatch page, when the hand-off's envelope disclosed one — the expected account as `login_hint`. Always a same-site relative address; anything else resolves to empty. |
+| `{{useAnotherAccountHidden}}` | The `hidden` attribute when no action can be offered, otherwise empty. |
+
+On `no-organization.html` the provider is the one the session itself records, never one the request names. A
+session whose provider cannot be read unambiguously gets the page with the action hidden rather than a link
+that would start a sign-in nobody asked for.
+
+Use the URL token only inside a quoted `href`. It is written by AuthProxy, HTML-encoded and validated as
+same-site relative, so it cannot navigate off-site — but it is still a URL, not display text.
 
 ---
 

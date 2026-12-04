@@ -28,6 +28,31 @@ internal static class OidcProviderGating
     }
 
     /// <summary>
+    /// Adds the per-request account hints of one sign-in to an outgoing authorization request.
+    /// </summary>
+    /// <param name="message">The protocol message that becomes the authorization request.</param>
+    /// <param name="properties">The protected challenge properties the hints were bound to.</param>
+    /// <remarks>
+    /// <c language="text">login_hint</c> is the parameter every OIDC provider this proxy supports reads — Google and
+    /// Microsoft accept an e-mail address or a subject — and it only ever steers the provider's own account selection.
+    /// A requested chooser becomes <c language="text">prompt=select_account</c>, which the fresh-authentication block
+    /// that runs after this still overrides with <c language="text">prompt=login</c>, because reauthentication is the
+    /// stronger requirement.
+    /// </remarks>
+    internal static void ApplyPerRequestParameters(OpenIdConnectMessage message, AuthenticationProperties properties)
+    {
+        if (LoginHintChallenge.TryGet(properties, out var hint))
+        {
+            message.LoginHint = hint;
+        }
+
+        if (LoginHintChallenge.SelectAccountRequested(properties))
+        {
+            message.Prompt = "select_account";
+        }
+    }
+
+    /// <summary>
     /// Makes the e-mail and its verification flag from the user-info response reach the principal under the claim types the gate reads.
     /// </summary>
     /// <param name="options">The OIDC handler options.</param>

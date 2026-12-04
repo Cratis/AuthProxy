@@ -27,6 +27,7 @@ public class ProxyOwnedCookiesTransform : RequestTransform
         Cookies.InviteToken,
         Cookies.InvitationEntryState,
         Cookies.Registration,
+        Cookies.ExpectedAccount,
         Cookies.Providers,
         Cookies.Tenants,
         Cookies.Tenant,

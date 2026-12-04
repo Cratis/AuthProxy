@@ -45,7 +45,15 @@ export default function App() {
             {!loading && !showError && (
                 <div className="providers">
                     {providers.map(provider => (
-                        <ProviderButton key={provider.name} provider={provider} returnUrl={returnUrl} fresh={query.get('fresh') === '1'} maxAge={query.get('maxAge') ?? '300'} />
+                        <ProviderButton
+                            key={provider.name}
+                            provider={provider}
+                            returnUrl={returnUrl}
+                            fresh={query.get('fresh') === '1'}
+                            maxAge={query.get('maxAge') ?? '300'}
+                            loginHint={query.get('login_hint')}
+                            selectAccount={query.get('select_account') === '1'}
+                        />
                     ))}
                 </div>
             )}

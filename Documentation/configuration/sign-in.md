@@ -158,6 +158,43 @@ address, which is only honored for hosts a service declares, frontends, the lobb
 Invitations, credential links and registration keep running on the host they start on. See
 [One proxy, several hosts](one-proxy-several-hosts.md#4-run-every-handshake-on-one-host).
 
+### Refusing a sign-in that comes back as another account
+
+`Cratis:AuthProxy:SignIn:ExpectedAccount` lets a hand-off from another application name the account it
+expects, in a short-lived signed envelope. A callback that returns a different account establishes no
+session.
+
+```json
+{
+  "Cratis": {
+    "AuthProxy": {
+      "SignIn": {
+        "ExpectedAccount": {
+          "TrustInvitationIssuer": true,
+          "MaxLifetime": "00:05:00"
+        }
+      }
+    }
+  }
+}
+```
+
+| Property | Default | Description |
+|----------|---------|-------------|
+| `TrustInvitationIssuer` | `false` | Verify the envelope with the trust already configured under `Cratis:AuthProxy:Invite`, inheriting its `Issuer` and `Audience` unless set below. |
+| `PublicKeyPem` | `""` | Verify with this pinned RSA public key instead, for a hand-off signed by somebody else. |
+| `Issuer` | `""` | The expected `iss`. Required with `PublicKeyPem`. |
+| `Audience` | `""` | The expected `aud`. Required with `PublicKeyPem`. |
+| `MaxLifetime` | `00:05:00` | The longest lifetime an envelope may claim, between 30 seconds and 15 minutes. |
+
+Exactly one trust source is required; configuring both or neither refuses startup. Leave the whole section
+unset — the default — and no envelope is accepted and no sign-in is constrained. The envelope's claim contract,
+the mismatch page and the re-armed retry are described in
+[Account hand-off](account-hand-off.md#check-the-account-that-came-back).
+
+The `provider` and `sub` an envelope names are exactly the `providerKey` and `subject` of the notification
+above, so an application that recorded a sign-in already holds the values it needs to name that account back.
+
 ---
 
 ## The signed envelope

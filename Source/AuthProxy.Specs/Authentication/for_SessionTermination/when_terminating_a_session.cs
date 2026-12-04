@@ -45,6 +45,7 @@ public class when_terminating_a_session : Specification
             $"{Cookies.InviteToken}=invite",
             $"{Cookies.InvitationEntryState}=invite-state",
             $"{Cookies.Registration}=registration",
+            $"{Cookies.ExpectedAccount}=expected-account",
             $"{Cookies.Providers}=providers",
             $"{CorrelationCookie}=correlation",
             $"{NonceCookie}=nonce",
@@ -74,6 +75,15 @@ public class when_terminating_a_session : Specification
     [Fact] void should_expire_the_invite_cookie() => WasDeleted(Cookies.InviteToken).ShouldBeTrue();
     [Fact] void should_expire_the_invitation_entry_cookie() => WasDeleted(Cookies.InvitationEntryState).ShouldBeTrue();
     [Fact] void should_expire_the_registration_cookie() => WasDeleted(Cookies.Registration).ShouldBeTrue();
+
+    [Fact]
+    void should_expire_the_expected_account_cookie()
+    {
+        // A re-armed expected account outliving the session it was refused for would constrain the next sign-in of
+        // whoever uses the browser next.
+        WasDeleted(Cookies.ExpectedAccount).ShouldBeTrue();
+    }
+
     [Fact] void should_expire_the_provider_cookie() => WasDeleted(Cookies.Providers).ShouldBeTrue();
     [Fact] void should_expire_the_correlation_cookie() => WasDeleted(CorrelationCookie).ShouldBeTrue();
     [Fact] void should_expire_the_nonce_cookie() => WasDeleted(NonceCookie).ShouldBeTrue();

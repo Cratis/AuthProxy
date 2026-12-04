@@ -47,6 +47,7 @@ Cratis AuthProxy is configured entirely through the `Cratis:AuthProxy` section o
 | [Authentication](authentication.md) | OIDC providers, OAuth 2.0 providers such as GitHub, JWT Bearer configuration, and bearer routes for access tokens from an external authorization server. |
 | [Identity Token Exchange](token-exchange.md) | Exchanging allow-listed external issuer tokens for tenant-bound Identity tokens on bearer routes. |
 | [Application Configuration Contract](application-contract.md) | Starting AuthProxy from a Screenplay model's provider list and a Cratis environment's values, including secrets from mounted files and the application's Ante. |
+| [Account Hand-off](account-hand-off.md) | Carrying the account a sign-in is meant for from one application to a host behind AuthProxy, so a browser holding several accounts at one provider cannot silently complete as the wrong one. |
 | [Authorization](authorization.md) | Requiring a claim — a role, a group, a GitHub organization or team — before any request is forwarded. |
 | [Admission](admission.md) | Answering nothing at all until a caller presents a capability your own verifier admits, for a deployment whose existence is not meant to be discoverable. |
 | [On-behalf Sessions](on-behalf-sessions.md) | Letting a support person or agent act on behalf of one user in one tenant, for one issue, while the application confirms a live grant. |

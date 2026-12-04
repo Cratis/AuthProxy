@@ -54,5 +54,5 @@ public class and_a_blank_invite_cookie_is_presented : Specification
 
     [Fact] void should_not_forward_the_request() => _nextCalled.ShouldBeFalse();
     [Fact] void should_explain_that_there_is_no_organization() =>
-        _errorPages.Received(1).WriteErrorPageAsync(_context, WellKnownPageNames.NoOrganization, StatusCodes.Status403Forbidden);
+        _errorPages.Received(1).WriteErrorPageAsync(_context, WellKnownPageNames.NoOrganization, StatusCodes.Status403Forbidden, Arg.Any<IReadOnlyDictionary<string, string>>());
 }

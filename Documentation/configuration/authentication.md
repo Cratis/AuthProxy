@@ -155,7 +155,10 @@ as before. Configuration is read at startup; changing it needs a restart.
   `"connection": "email"` for Auth0. Parameters that AuthProxy owns (`client_id`, `scope`, `response_type`,
   `redirect_uri`, `state`, `nonce`, `code_challenge`, `code_challenge_method`, `response_mode`, `request`,
   `request_uri`, `max_age`, `id_token_hint`, and the client-assertion pair) are refused at startup. A
-  configured `prompt` is replaced when a [fresh authentication](fresh-authentication.md) is required.
+  configured `prompt` is replaced when a [fresh authentication](fresh-authentication.md) is required, and by
+  an explicit `select_account=1` on one sign-in — see [Account hand-off](account-hand-off.md). These
+  parameters apply to *every* sign-in with the provider, so they are the wrong place to steer one person to
+  one account; use the per-request hint for that.
 - `RequireVerifiedEmail` refuses the provider callback unless the principal has exactly one distinct e-mail
   address (claim `email`, or the configured canonical e-mail claim) and exactly one verification claim
   (`email_verified`, or the configured canonical claim) whose value is `true` — a JSON boolean or the text
@@ -188,6 +191,29 @@ as before. Configuration is read at startup; changing it needs a restart.
   }
 }
 ```
+
+#### Steering one sign-in to one account
+
+Static `AuthorizationParameters` shape every sign-in with a provider. They are therefore the wrong tool for
+the case where *this* person, on *this* request, is meant to sign in as one particular account —
+forcing `prompt=select_account` there puts a chooser in front of every returning user.
+
+`GET /.cratis/login/{scheme}` takes that per request instead:
+
+```text
+GET /.cratis/login/google?returnUrl=%2Fdashboard&login_hint=person.one%40example.com&select_account=1
+```
+
+`login_hint` reaches an OpenID Connect provider as `login_hint` and a GitHub OAuth provider as `login`;
+another OAuth provider receives nothing, because AuthProxy does not know its vocabulary. `select_account=1`
+sends `prompt=select_account`. A malformed hint is answered `400` and no sign-in starts.
+
+`prompt` is decided in this order, each step overriding the one before: the static
+`AuthorizationParameters`, then the request's `login_hint`, then `select_account=1`, then a required
+[fresh authentication](fresh-authentication.md), which always wins.
+
+A hint only steers the provider — it is never trusted for identity, and never logged. To refuse a sign-in
+that comes back as a different account, see [Account hand-off](account-hand-off.md).
 
 #### Client credentials: certificates and federated credentials
 

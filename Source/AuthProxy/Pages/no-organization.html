@@ -9,15 +9,22 @@
         .card { background: #fff; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.12); padding: 2.5rem 3rem; text-align: center; max-width: 480px; }
         h1 { font-size: 1.5rem; font-weight: 700; margin: 0 0 .75rem; color: #333; }
         p  { color: #666; margin: 0; }
-        a.button { display: inline-block; background: #333; color: #fff; text-decoration: none; border-radius: 6px; padding: .65rem 1.4rem; font-size: .95rem; font-weight: 600; margin-top: 1.5rem; }
+        .actions { display: flex; flex-direction: column; gap: .75rem; margin-top: 1.5rem; }
+        a.button { display: inline-block; background: #333; color: #fff; text-decoration: none; border-radius: 6px; padding: .65rem 1.4rem; font-size: .95rem; font-weight: 600; }
         a.button:hover { background: #111; }
+        a.primary { background: #0078d4; }
+        a.primary:hover { background: #005a9e; }
     </style>
 </head>
 <body>
     <div class="card">
         <h1>No organization</h1>
         <p>You are signed in, but your account is not associated with any organization. Ask an administrator to invite you, or register a new organization to get started.</p>
-        <a class="button" href="/.cratis/logout?redirect=/">Sign out</a>
+        <p>If you have more than one account with your identity provider, you may have been signed in as the wrong one — your provider returns whichever account is currently its default.</p>
+        <div class="actions">
+            <a class="button primary" href="{{useAnotherAccountUrl}}" {{useAnotherAccountHidden}}>Use another account</a>
+            <a class="button" href="/.cratis/logout?redirect=/">Sign out</a>
+        </div>
     </div>
 </body>
 </html>

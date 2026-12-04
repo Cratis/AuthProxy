@@ -37,6 +37,7 @@ public static class OnboardingTranslation
         "subjectAlreadyExistsUrl",
         "tenantClaim",
         "emailClaim",
+        "expectedAccountCheck",
         "attestation.lifetimeSeconds"
     ];
 
@@ -78,6 +79,26 @@ public static class OnboardingTranslation
         settings.Set($"{invite}:Attestation:ActiveKeyId", keyId);
         settings.Set($"{invite}:Attestation:SigningKeys:0:KeyId", keyId);
         settings.Set($"{invite}:Attestation:SigningKeys:0:PrivateKeyPem", Require("attestation.privateKeyPem"));
+
+        // The hand-off and the invitation come from the same Ante, so the check trusts the issuer already configured
+        // above rather than asking a deployment to configure the same key twice.
+        var expectedAccountCheck = environment.Find(ApplicationContractKeys.OnboardingValue("expectedAccountCheck"));
+        if (expectedAccountCheck is not null)
+        {
+            if (!bool.TryParse(expectedAccountCheck, out var checksExpectedAccount))
+            {
+                throw new ApplicationContractException(
+                    $"Environment '{environment.Name}': key '{ApplicationContractKeys.OnboardingValue("expectedAccountCheck")}' must be true or false.");
+            }
+
+            if (checksExpectedAccount)
+            {
+                const string expectedAccount = "SignIn:ExpectedAccount";
+                settings.Set($"{expectedAccount}:TrustInvitationIssuer", bool.TrueString);
+                settings.Set($"{expectedAccount}:Issuer", Require("issuer"));
+                settings.Set($"{expectedAccount}:Audience", Require("audience"));
+            }
+        }
 
         var lifetime = environment.Find(ApplicationContractKeys.OnboardingValue("attestation.lifetimeSeconds"));
         if (lifetime is not null)

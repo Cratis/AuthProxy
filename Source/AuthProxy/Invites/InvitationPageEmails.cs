@@ -1,8 +1,8 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Net;
 using System.Security.Claims;
+using Cratis.AuthProxy.ErrorPages;
 
 namespace Cratis.AuthProxy.Invites;
 
@@ -61,21 +61,11 @@ sealed record InvitationPageEmails(string InvitedEmail, string AssertedEmail)
         return claims.Length == 1 && IsUsableAddress(claims[0].Value) ? claims[0].Value : string.Empty;
     }
 
-    static bool IsUsableAddress(string email) =>
-        email.Length <= 2048 && string.Equals(email, email.Trim(), StringComparison.Ordinal) && InviteMiddleware.IsAnEmailAddress(email)
-        && email.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '+' or '-' or '@');
-
-    /// <summary>
-    /// Encodes display text and braces so an address cannot introduce another replacement token.
-    /// </summary>
-    /// <param name="email">The captured address.</param>
-    /// <returns>HTML-encoded text, or empty for an unusable address.</returns>
-    static string Encode(string email) =>
-        WebUtility.HtmlEncode(IsUsableAddress(email) ? email : string.Empty).Replace("{", "&#123;", StringComparison.Ordinal).Replace("}", "&#125;", StringComparison.Ordinal);
+    static bool IsUsableAddress(string email) => DisplaySubstitution.IsUsableAddress(email);
 
     Dictionary<string, string> Substitutions(bool includeAssertedEmail) => new()
     {
-        ["{{invitedEmail}}"] = Encode(InvitedEmail),
-        ["{{assertedEmail}}"] = includeAssertedEmail ? Encode(AssertedEmail) : string.Empty,
+        ["{{invitedEmail}}"] = DisplaySubstitution.Encode(InvitedEmail),
+        ["{{assertedEmail}}"] = includeAssertedEmail ? DisplaySubstitution.Encode(AssertedEmail) : string.Empty,
     };
 }

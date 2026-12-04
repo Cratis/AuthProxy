@@ -8,7 +8,7 @@ namespace Cratis.AuthProxy.ReverseProxy.for_ProxyOwnedCookiesTransform;
 /// </summary>
 public class when_the_request_mixes_proxy_and_application_cookies : given.a_proxied_request
 {
-    void Establish() => _cookies = [".Cratis.AuthProxy.Auth.v2=secret; theme=dark; .cratis-tenant=abc; lang=en; .cratis-tenants=x"];
+    void Establish() => _cookies = [$".Cratis.AuthProxy.Auth.v2=secret; theme=dark; .cratis-tenant=abc; lang=en; {Cookies.ExpectedAccount}=expected-account; .cratis-tenants=x"];
 
     Task Because() => Apply();
 

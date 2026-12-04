@@ -50,7 +50,8 @@ public class SelectProviderMiddleware(
     public async Task InvokeAsync(HttpContext context)
     {
         if (context.Request.Path == WellKnownPaths.LoginPage
-            && !BootstrapReturnUrl.PrepareLogin(context, context.Request.Query["returnUrl"].FirstOrDefault()))
+            && (!BootstrapReturnUrl.PrepareLogin(context, context.Request.Query["returnUrl"].FirstOrDefault())
+                || LoginHintChallenge.IsRefused(context)))
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             return;
@@ -198,6 +199,21 @@ public class SelectProviderMiddleware(
         }
 
         var properties = TenantAuthenticationState.CreateChallengeProperties(context, tenantResolver, returnUrl, proxyConfig.CurrentValue);
+        if (!LoginHintChallenge.TryApply(context, properties))
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
+        // A refused hand-off re-armed its check in the browser. This auto-challenge is the one way back into a
+        // sign-in that does not go through the login endpoint, so it has to carry the check too — otherwise simply
+        // navigating to the site after a refusal signs the wrong account in after all.
+        if (!await ExpectedAccountBinding.TryBind(context, authConfig.CurrentValue, scheme, properties))
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
         FreshAuthenticationChallenge.Apply(context, properties);
         await context.ChallengeAsync(scheme, properties);
     }

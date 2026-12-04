@@ -49,7 +49,22 @@ public class and_user_is_authenticated_without_organization : Specification
 
     [Fact] async Task should_write_the_no_organization_page() => await _errorPageProvider
         .Received(1)
-        .WriteErrorPageAsync(_context, WellKnownPageNames.NoOrganization, StatusCodes.Status403Forbidden);
+        .WriteErrorPageAsync(_context, WellKnownPageNames.NoOrganization, StatusCodes.Status403Forbidden, Arg.Any<IReadOnlyDictionary<string, string>>());
 
     [Fact] void should_not_call_next() => Assert.False(_nextCalled);
+
+    [Fact]
+    void should_hide_the_recovery_action()
+    {
+        // The session records no provider, so there is no account to come back as and the page hides the action
+        // rather than offering a link that cannot work.
+        Substitutions()[Authentication.AnotherAccountChallenge.HiddenToken].ShouldEqual("hidden");
+    }
+
+    [Fact] void should_offer_no_recovery_address() => Substitutions()[Authentication.AnotherAccountChallenge.UrlToken].ShouldBeEmpty();
+
+    IReadOnlyDictionary<string, string> Substitutions() =>
+        (IReadOnlyDictionary<string, string>)_errorPageProvider.ReceivedCalls()
+            .Single(_ => _.GetMethodInfo().Name == nameof(IErrorPageProvider.WriteErrorPageAsync))
+            .GetArguments()[3]!;
 }

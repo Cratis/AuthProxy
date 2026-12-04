@@ -22,7 +22,8 @@ condition is detected:
 | `403.html` | The identity resolver denied access. | 403 |
 | `not-authorized.html` | The caller is signed in but does not satisfy the claim requirements declared in [`Cratis:AuthProxy:Authorization`](authorization.md). | 403 |
 | `tenant-not-found.html` | The resolved tenant does not exist in the platform (see [Tenant verification](tenancy.md#tenant-verification)). | 404 |
-| `no-organization.html` | The caller is signed in and tenant resolutions are configured, but no tenant could be resolved and no lobby redirect applies (see [Tenancy](tenancy.md) and [Tenant selection](tenant-selection.md)). | 403 |
+| `no-organization.html` | The caller is signed in and tenant resolutions are configured, but no tenant could be resolved and no lobby redirect applies (see [Tenancy](tenancy.md) and [Tenant selection](tenant-selection.md)). Tokens: `{{useAnotherAccountUrl}}`, `{{useAnotherAccountHidden}}`. | 403 |
+| `account-mismatch.html` | A [sign-in hand-off](account-hand-off.md) named the account it expected and the identity provider returned a different one, so no session was established. Tokens: `{{signedInAccount}}`, `{{signedInAccountHidden}}`, `{{expectedAccount}}`, `{{expectedAccountHidden}}`, `{{useAnotherAccountUrl}}`, `{{useAnotherAccountHidden}}`. | 403 |
 | `select-provider.html` | A protected resource was requested and multiple identity providers are configured, or a sign-in failed (see [Failed Sign-ins](failed-sign-ins.md)). The page reads the `.cratis-providers` cookie to render a sign-in button for each available provider, and shows a message when a `reason` query parameter is present. | 200 |
 | `select-tenant.html` | Tenant selection is enabled and the authenticated user has not selected a tenant yet. The page reads the `.cratis-tenants` cookie to render selectable tenants. | 200 |
 | `service-unavailable.html` | The tenant selection endpoint (`TenantsEndpoint`) could not be reached or did not return a usable answer, so the caller's tenants could not be determined. | 503 |
@@ -206,6 +207,46 @@ See [Tenancy](tenancy.md) and [Tenant selection](tenant-selection.md).
 Override it by placing a `no-organization.html` in the `Cratis:AuthProxy:PagesPath` directory. The page is
 served to any caller, so a script that fetches a protected path such as `/.cratis/me` receives this HTML with
 a `403`; check the response status before parsing it.
+
+One common reason to land here is signing in as the wrong account at a provider the browser holds several
+accounts at, so the page also offers **Use another account**:
+
+```html
+<a class="button primary" href="{{useAnotherAccountUrl}}" {{useAnotherAccountHidden}}>Use another account</a>
+```
+
+`{{useAnotherAccountUrl}}` is a login URL for the provider the session itself records, with
+`select_account=1` so the provider shows its chooser. When the session records no usable provider both
+tokens resolve so that the action is hidden: `{{useAnotherAccountUrl}}` is empty and
+`{{useAnotherAccountHidden}}` becomes the `hidden` attribute. A replaced page that does not contain the
+tokens renders exactly as it did before — substitution is a literal replace.
+
+---
+
+## Different account
+
+`account-mismatch.html` is served with a `403` when a [sign-in hand-off](account-hand-off.md) named the
+account it expected and the identity provider returned a different one. No session is established, so the
+wrong account never reaches tenant resolution and never lands on the no-organization page.
+
+| Token | Value |
+|-------|-------|
+| `{{signedInAccount}}` | The single address the provider asserted for the account that did sign in, HTML-encoded, or empty |
+| `{{signedInAccountHidden}}` | `hidden` when there is no address to show, otherwise empty |
+| `{{expectedAccount}}` | The address the hand-off's verified envelope disclosed, HTML-encoded, or empty |
+| `{{expectedAccountHidden}}` | `hidden` when the envelope disclosed none, otherwise empty |
+| `{{useAnotherAccountUrl}}` | A login URL for the same provider with `select_account=1` and, when disclosed, the expected account as `login_hint` |
+| `{{useAnotherAccountHidden}}` | `hidden` when no action can be offered, otherwise empty |
+
+Every displayed address goes through the same bounded encoder as the
+[invitation email substitutions](error-pages.md#invitation-email-substitutions): a value outside those bounds
+is shown as nothing rather than as something the page cannot vouch for, and braces are escaped so a value
+cannot introduce another token. The page is static and needs no script.
+
+A deployment that overrides `Cratis:AuthProxy:PagesPath` without placing an `account-mismatch.html` there
+falls back to the built-in page shipped with AuthProxy; if neither exists the minimal inline fallback is
+written instead, and the person is left with no recovery action — so override it or leave the built-in one
+in place.
 
 ---
 
