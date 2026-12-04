@@ -118,6 +118,13 @@ settings of the application's own Ante. They map onto [`Cratis:AuthProxy:Invite`
 | `onboarding.tenantClaim` | `Invite:TenantClaim` (default `tenant_id`) | no |
 | `onboarding.emailClaim` | `Invite:EmailClaim` (default `email`) | no |
 | `onboarding.attestation.lifetimeSeconds` | `Invite:Attestation:Lifetime` (10 to 60) | no |
+| `onboarding.expectedAccountCheck` | `SignIn:ExpectedAccount` (`TrustInvitationIssuer`, with `onboarding.issuer` and `onboarding.audience`) | no |
+
+Set `onboarding.expectedAccountCheck` to `true` to switch the [expected-account
+check](account-hand-off.md#check-the-account-that-came-back) on. The hand-off and the invitation come from the
+same Ante, so the check verifies its envelopes with the invitation issuer already configured above — there is
+no second key to supply. Omit the key, or set it to `false`, and no envelope is accepted and no sign-in is
+constrained. A value that is neither `true` nor `false` fails with an error naming the key.
 
 With onboarding on, every provider also gets invitation completion: a canonical identity whose provider key is the
 lowercase identity and whose subject is `oid` for `EntraId`, `sub` otherwise (`sub` mapped from the GitHub user id).

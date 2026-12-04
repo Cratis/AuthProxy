@@ -30,6 +30,34 @@ This flow is the right fit when the invited user must create an organization. Co
 `MatchingTenantInvitationDestination` as `Lobby` so the creating-organization journey still selects Lobby when the
 invitation tenant claim happens to match the tenant resolved for the request.
 
+## Handing the person over to the host afterwards
+
+Creating the organization happens in the Lobby, behind its own proxy. Getting into the product means a second
+sign-in, on the host's proxy, moments later.
+
+That second sign-in is where the account can change without anybody noticing. The identity provider still holds
+the session from the first one, so the round trip completes with no interaction — and in a browser holding
+several accounts at that provider it returns whichever one is currently the provider's default, not necessarily
+the account that just registered the organization. The person lands on the host with no tenant and sees
+[`no-organization.html`](../well-known-pages.md#no-organization), having never seen a chooser.
+
+Name the registering account on the host's login endpoint so this cannot happen quietly:
+
+```text
+https://host.example.com/.cratis/login/{scheme}?returnUrl=%2F
+    &login_hint=<the registering account>
+    &expected_account=<signed envelope>
+```
+
+`login_hint` steers the provider. `expected_account` is a short-lived signed envelope naming the provider key and
+subject the hand-off expects — the exact pair AuthProxy posted in its
+[sign-in notification](../sign-in.md#the-payload) when that account signed in at the Lobby — and with
+[`SignIn:ExpectedAccount`](../account-hand-off.md#check-the-account-that-came-back) configured the host refuses
+to establish a session for any other account.
+
+Ante is the party that mints the envelope and builds this address; see
+[Account hand-off](../account-hand-off.md) for the claim contract and the configuration on the host.
+
 ## Configuration
 
 ```json
