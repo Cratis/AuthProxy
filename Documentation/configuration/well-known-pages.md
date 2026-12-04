@@ -42,6 +42,33 @@ condition is detected:
 
 ---
 
+## Signing out from a page
+
+A signed-in person who lands on a dead-end page — `403.html`, `not-authorized.html`, `no-organization.html`,
+`tenant-not-found.html`, `service-unavailable.html`, `select-tenant.html` or one of the signed-in invitation
+errors — has nowhere to go: everything reachable is behind the gate that just refused them, so they are stuck
+with whichever account the browser holds a session for. Every one of those built-in pages therefore carries a
+**Sign out** link to the [logout endpoint](logout.md):
+
+```html
+<a class="button" href="/.cratis/logout?redirect=/">Sign out</a>
+```
+
+When you override a page, keep that link on any page a signed-in person can reach and that offers no other way
+forward. Guidance:
+
+- Link to `/.cratis/logout` on the same host the page is served from. It is a plain `GET`, anonymous, and needs
+  no JavaScript or token, so it works from a static page.
+- Use a **relative** `redirect` (`/`) to come back to the site. After logout the next visit lands on the sign-in
+  page, so the person can choose another account. To land somewhere else, use an absolute `redirect` whose origin is
+  allow-listed (see [the `redirect` parameter](logout.md#the-redirect-parameter)).
+- Do not show the link on pages for people who are not signed in (`invitation-expired.html`,
+  `invitation-invalid.html`, `invitation-required.html`, provider selection) — there is no session to end.
+- Applications that render their own error screens (for example a "no license" notice) should link to the same
+  endpoint rather than implement sign-out themselves, so the identity provider session ends too.
+
+---
+
 ## Overriding pages
 
 Mount a directory into the container and point `Cratis:AuthProxy:PagesPath` at the mount path.
