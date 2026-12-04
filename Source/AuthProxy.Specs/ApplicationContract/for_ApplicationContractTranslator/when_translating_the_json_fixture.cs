@@ -1,20 +1,32 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.AuthProxy.Authentication;
 using Cratis.AuthProxy.Invites;
 
 namespace Cratis.AuthProxy.ApplicationContract.for_ApplicationContractTranslator;
 
+/// <summary>
+/// Specifies what the shared contract fixture translates to.
+/// </summary>
+/// <remarks>
+/// The fixture asks for no expected-account check, so the translation produces none: the section is opt-in by
+/// presence of <c language="text">onboarding.expectedAccountCheck</c>, and a deployment configured through the
+/// contract keeps exactly the sign-in behaviour it had before the check existed. The translation of a contract that
+/// does ask for it is specified by <see cref="when_the_expected_account_check_is_requested"/>.
+/// </remarks>
 public class when_translating_the_json_fixture : given.contract_fixture
 {
     C.AuthProxy _options;
     ValidateOptionsResult _attestationValidation;
+    ValidateOptionsResult _expectedAccountValidation;
 
     void Because()
     {
         var source = FromJson();
         _options = Bind(ApplicationContractTranslator.Translate(source), source);
         _attestationValidation = new InvitationAttestationConfigurationValidator().Validate(null, _options);
+        _expectedAccountValidation = new ExpectedAccountConfigurationValidator().Validate(null, _options);
     }
 
     [Fact] void should_produce_four_openid_connect_providers() => _options.Authentication.OidcProviders.Select(_ => _.Name).ShouldEqual(["EntraId", "Google", "Apple", "Partner"]);
@@ -34,4 +46,6 @@ public class when_translating_the_json_fixture : given.contract_fixture
     [Fact] void should_point_the_lobby_at_the_frontend() => _options.Invite!.Lobby!.Frontend!.BaseUrl.ShouldEqual("http://localhost:8080/");
     [Fact] void should_read_the_signing_key_from_the_secrets_directory() => _options.Invite!.Attestation!.SigningKeys.Single().PrivateKeyPem.ShouldContain("PRIVATE KEY");
     [Fact] void should_make_the_signed_invitation_configuration_valid() => _attestationValidation.Succeeded.ShouldBeTrue();
+    [Fact] void should_switch_on_no_expected_account_check() => (_options.SignIn?.ExpectedAccount).ShouldBeNull();
+    [Fact] void should_leave_the_absent_check_a_valid_configuration() => _expectedAccountValidation.Succeeded.ShouldBeTrue();
 }
