@@ -149,10 +149,14 @@ public class TenancyMiddleware(
         // to the login flow.
         if (context.User.Identity?.IsAuthenticated == true)
         {
+            // A person may have landed here as an account they never chose — a provider holding several accounts in
+            // one browser returns its current default — so the page offers the provider's own chooser. A session whose
+            // provider cannot be read offers nothing, and the page hides the action.
             await errorPageProvider.WriteErrorPageAsync(
                 context,
                 WellKnownPageNames.NoOrganization,
-                StatusCodes.Status403Forbidden);
+                StatusCodes.Status403Forbidden,
+                Authentication.AnotherAccountChallenge.ForSession(context));
             return;
         }
 

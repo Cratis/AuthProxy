@@ -57,6 +57,13 @@ public static class LoginChallenge
             return;
         }
 
+        // Refused before the bounce, so a malformed hint never travels to the callback host either.
+        if (LoginHintChallenge.IsRefused(context))
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
         if (SignInCallbackHost.TryBuildLoginBounce(context, proxyConfig, scheme, returnUrl, out var bounce))
         {
             context.Response.Redirect(bounce);
@@ -70,6 +77,13 @@ public static class LoginChallenge
             return;
         }
 
+        if (!await ExpectedAccountBinding.TryBind(context, authConfig, scheme, properties))
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
+        LoginHintChallenge.TryApply(context, properties);
         FreshAuthenticationChallenge.Apply(context, properties);
         await context.ChallengeAsync(scheme, properties);
     }

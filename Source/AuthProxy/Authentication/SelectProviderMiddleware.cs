@@ -50,7 +50,8 @@ public class SelectProviderMiddleware(
     public async Task InvokeAsync(HttpContext context)
     {
         if (context.Request.Path == WellKnownPaths.LoginPage
-            && !BootstrapReturnUrl.PrepareLogin(context, context.Request.Query["returnUrl"].FirstOrDefault()))
+            && (!BootstrapReturnUrl.PrepareLogin(context, context.Request.Query["returnUrl"].FirstOrDefault())
+                || LoginHintChallenge.IsRefused(context)))
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             return;
@@ -198,6 +199,12 @@ public class SelectProviderMiddleware(
         }
 
         var properties = TenantAuthenticationState.CreateChallengeProperties(context, tenantResolver, returnUrl, proxyConfig.CurrentValue);
+        if (!LoginHintChallenge.TryApply(context, properties))
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
         FreshAuthenticationChallenge.Apply(context, properties);
         await context.ChallengeAsync(scheme, properties);
     }

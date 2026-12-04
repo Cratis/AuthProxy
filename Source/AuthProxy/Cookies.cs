@@ -63,6 +63,16 @@ public static class Cookies
     public const string Registration = ".cratis-registration";
 
     /// <summary>
+    /// Short-lived HTTP-only cookie holding the protected account a refused sign-in hand-off expected, so the retry
+    /// carries the same check instead of accepting the next account the provider happens to return.
+    /// </summary>
+    /// <remarks>
+    /// It carries the provider key, the provider subject and the hint the hand-off's verified envelope disclosed, and
+    /// never a credential. It is worth nothing on its own: it can only ever refuse a sign-in, never establish one.
+    /// </remarks>
+    public const string ExpectedAccount = ".cratis-expected-account";
+
+    /// <summary>
     /// Short-lived cookie injected by the proxy when serving the invitation provider-selection page.
     /// Contains a JSON array of <c language="text">OidcProviderInfo</c> objects so the page can render
     /// per-provider sign-in links without a separate HTTP round-trip.

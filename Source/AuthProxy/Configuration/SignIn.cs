@@ -69,4 +69,10 @@ public class SignIn
     /// claims are sent and startup validation fails. No token is carried.
     /// </remarks>
     public bool IncludeVerifiedUpstreamClaims { get; set; }
+
+    /// <summary>
+    /// Gets or sets the opt-in expected-account check of a sign-in hand-off.
+    /// Leave it unset — the default — and no hand-off may name an account, exactly as before.
+    /// </summary>
+    public ExpectedAccount? ExpectedAccount { get; set; }
 }

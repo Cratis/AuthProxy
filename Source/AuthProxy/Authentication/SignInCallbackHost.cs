@@ -91,6 +91,15 @@ public static class SignInCallbackHost
         };
 
         FreshAuthenticationChallenge.Preserve(context, query);
+        LoginHintChallenge.Preserve(context, query);
+
+        // The envelope is carried verbatim: it is verified where the handshake runs, against the same configuration,
+        // and the bounce has no business reading it.
+        if (context.Request.Query.TryGetValue(ExpectedAccountBinding.QueryKey, out var expectedAccount) && expectedAccount.Count > 0)
+        {
+            query[ExpectedAccountBinding.QueryKey] = expectedAccount.ToString();
+        }
+
         location = QueryHelpers.AddQueryString($"{context.Request.Scheme}://{host.Value}{WellKnownPaths.LoginPrefix}/{scheme}", query);
         return true;
     }
@@ -125,7 +134,11 @@ public static class SignInCallbackHost
         context.Request.Query.ContainsKey(BouncedQueryKey)
         || context.HasPendingInvitation()
         || context.HasPendingRegistration()
-        || context.Request.Cookies.ContainsKey(Cookies.InvitationEntryState);
+        || context.Request.Cookies.ContainsKey(Cookies.InvitationEntryState)
+
+        // The re-armed expected account of a refused hand-off is host-only too, for the same reason an invitation's
+        // state is: bouncing away from it would drop the check and let the retry complete as any account.
+        || context.Request.Cookies.ContainsKey(Cookies.ExpectedAccount);
 
     static bool TryGet(C.AuthProxy config, out HostString host)
     {

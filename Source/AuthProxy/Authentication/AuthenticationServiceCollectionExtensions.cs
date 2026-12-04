@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authentication.OAuth;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Microsoft.Identity.Abstractions;
@@ -131,6 +132,9 @@ public static class AuthenticationServiceCollectionExtensions
         services.AddSingleton<IValidateOptions<C.AuthProxy>, CratisIdentityProfileConfigurationValidator>();
         services.AddSingleton<IValidateOptions<C.AuthProxy>, ProviderSessionConfigurationValidator>();
         services.AddSingleton<IValidateOptions<C.AuthProxy>, CodeProviderConfigurationValidator>();
+        services.AddSingleton<IValidateOptions<C.AuthProxy>, ExpectedAccountConfigurationValidator>();
+        services.AddSingleton<IExpectedAccountEnvelopeValidator, ExpectedAccountEnvelopeValidator>();
+        services.AddSingleton<IExpectedAccountProtector, ExpectedAccountProtector>();
         services.AddOptions<C.AuthProxy>().ValidateOnStart();
         services.AddSingleton<IValidateOptions<C.Authentication>, ExternalTokenTenantBindingConfigurationValidator>();
         services.AddHostedService<ExternalTokenTenantBindingStartupReport>();
@@ -482,6 +486,10 @@ public static class AuthenticationServiceCollectionExtensions
             {
                 // Configured parameters go first so the framework's fresh-authentication values always win.
                 OidcProviderGating.ApplyAuthorizationParameters(context.ProtocolMessage, provider);
+
+                // Then this one sign-in's own hints, which a deployment-wide static parameter must not outrank:
+                // steering the provider to one account is the whole point of a hand-off.
+                OidcProviderGating.ApplyPerRequestParameters(context.ProtocolMessage, context.Properties);
                 if (FreshAuthenticationChallenge.TryGetMaxAge(context.Properties, out var maxAge))
                 {
                     context.ProtocolMessage.Prompt = "login";
@@ -588,6 +596,20 @@ public static class AuthenticationServiceCollectionExtensions
     {
         return new OAuthEvents
         {
+            // GitHub is the one OAuth provider whose authorization vocabulary AuthProxy knows: it steers account
+            // selection with `login`, not `login_hint`. Every other OAuth provider is left exactly as it was —
+            // guessing a parameter name there is a silent protocol error, not a hint.
+            OnRedirectToAuthorizationEndpoint = context =>
+            {
+                var redirectUri = context.RedirectUri;
+                if (provider.Type == C.OidcProviderType.GitHub && LoginHintChallenge.TryGet(context.Properties, out var hint))
+                {
+                    redirectUri = QueryHelpers.AddQueryString(redirectUri, "login", hint);
+                }
+
+                context.Response.Redirect(redirectUri);
+                return Task.CompletedTask;
+            },
             OnCreatingTicket = async ctx =>
             {
                 var request = new HttpRequestMessage(HttpMethod.Get, ctx.Options.UserInformationEndpoint);
@@ -700,6 +722,24 @@ public static class AuthenticationServiceCollectionExtensions
             await RemoteAuthenticationFailureHandler.RefuseTicket(context, "Canonical federated identity could not be resolved.");
             return;
         }
+
+        // Still before any side effect: a hand-off that named the account it expects must not become a session for
+        // another one. Fails closed — a binding with no canonical identity to compare against is not a match.
+        if (ExpectedAccountBinding.TryRead(context.Properties, out var expectedAccount))
+        {
+            if (!ExpectedAccountBinding.Matches(expectedAccount!, canonicalResolution.Identity))
+            {
+                await ExpectedAccountMismatch.Answer(context, expectedAccount!, canonicalResolution.Identity);
+                return;
+            }
+
+            ExpectedAccountBinding.Clear(context.Properties);
+            context.HttpContext.Response.Cookies.Delete(Cookies.ExpectedAccount, new CookieOptions { Path = "/" });
+        }
+
+        // The hint steered one authorization request and has no business in the session cookie: it is usually an
+        // e-mail address, and nothing reads it after the handshake.
+        LoginHintChallenge.Clear(context.Properties);
 
         if (canonicalResolution.Principal is not null)
         {

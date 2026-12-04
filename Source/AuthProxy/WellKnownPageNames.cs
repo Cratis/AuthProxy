@@ -76,6 +76,20 @@ public static class WellKnownPageNames
     public const string InvitationEmailUnavailable = "invitation-email-unavailable.html";
 
     /// <summary>
+    /// The page returned when a sign-in hand-off named the account it expected and the identity provider returned a
+    /// different one, so no session was established.
+    /// </summary>
+    /// <remarks>
+    /// Distinct from <see cref="InvitationEmailMismatch"/>, which answers an invitation bound to an address. This one
+    /// answers a hand-off bound to a provider subject, and it is the only refusal whose remedy is the provider's own
+    /// account chooser — so the page offers it, or the person is stuck with whichever account that provider defaults to.
+    /// Its substitutions are <c language="text">{{signedInAccount}}</c>, <c language="text">{{expectedAccount}}</c>,
+    /// <c language="text">{{expectedAccountHidden}}</c>, <c language="text">{{useAnotherAccountUrl}}</c> and
+    /// <c language="text">{{useAnotherAccountHidden}}</c>.
+    /// </remarks>
+    public const string AccountMismatch = "account-mismatch.html";
+
+    /// <summary>
     /// The page served when a valid invitation token is presented and multiple identity providers
     /// are configured.  The page reads the <c language="text">.cratis-providers</c> cookie injected by the proxy
     /// and renders a sign-in button for each available provider.

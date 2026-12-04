@@ -49,6 +49,8 @@ public static class SessionTermination
         context.Response.Cookies.Delete(Cookies.InviteToken, new CookieOptions { Path = "/" });
         context.Response.Cookies.Delete(Cookies.InvitationEntryState, new CookieOptions { Path = "/" });
         context.Response.Cookies.Delete(Cookies.Registration);
+        context.Response.Cookies.Delete(Cookies.ExpectedAccount);
+        context.Response.Cookies.Delete(Cookies.ExpectedAccount, new CookieOptions { Path = "/" });
         context.Response.Cookies.Delete(Cookies.Providers);
         TransientAuthenticationCookies.Clear(context);
         AdditionalLogoutCookies.Clear(context, logout.AdditionalCookies);

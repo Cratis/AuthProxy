@@ -93,6 +93,15 @@
                 if (query.get('fresh') === '1') {
                     a.href += '&fresh=1&maxAge=' + encodeURIComponent(query.get('maxAge') || '300');
                 }
+                // Carried, never interpreted: login_hint only steers the provider's own account selection and
+                // select_account only asks it to show its chooser. A malformed hint never reaches here — the
+                // page itself is refused with 400.
+                if (query.get('login_hint')) {
+                    a.href += '&login_hint=' + encodeURIComponent(query.get('login_hint'));
+                }
+                if (query.get('select_account') === '1') {
+                    a.href += '&select_account=1';
+                }
                 a.textContent = 'Sign in with ' + provider.name;
                 a.className = 'provider-btn';
                 container.appendChild(a);

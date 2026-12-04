@@ -1,23 +1,17 @@
 import type { OidcProvider } from '../types';
+import { buildLoginUrl } from '../loginUrl';
 
 interface ProviderButtonProps {
     provider: OidcProvider;
     returnUrl: string;
     fresh?: boolean;
     maxAge?: string;
+    loginHint?: string | null;
+    selectAccount?: boolean;
 }
 
-export const ProviderButton = ({ provider, returnUrl, fresh, maxAge = '300' }: ProviderButtonProps) => {
-    let loginUrl = returnUrl
-        ? `${provider.loginUrl}?returnUrl=${encodeURIComponent(returnUrl)}`
-        : provider.loginUrl;
-    if (fresh) {
-        loginUrl += `${returnUrl ? '&' : '?'}fresh=1&maxAge=${encodeURIComponent(maxAge)}`;
-    }
-
-    return (
-        <a href={loginUrl} className="provider-btn">
-            Sign in with {provider.name}
-        </a>
-    );
-};
+export const ProviderButton = ({ provider, returnUrl, fresh, maxAge = '300', loginHint, selectAccount }: ProviderButtonProps) => (
+    <a href={buildLoginUrl(provider.loginUrl, { returnUrl, fresh, maxAge, loginHint, selectAccount })} className="provider-btn">
+        Sign in with {provider.name}
+    </a>
+);
