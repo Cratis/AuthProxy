@@ -36,6 +36,8 @@
   "packageManager": "yarn@4.17.1",
   "//": "Resolve source-map-js to fix GHSA-68fv-2mgg-jv7q (indexed source-map event-loop denial of service).",
   "resolutions": {
+    "eslint/cross-spawn": "^7.1.0",
+    "fsevents": "file:./stubs/fsevents",
     "nanoid": "^3.3.18",
     "source-map-js": "1.2.2"
   }
