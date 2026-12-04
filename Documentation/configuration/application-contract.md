@@ -17,7 +17,10 @@ options yourself. The contract is additive: a deployment that does not set `Crat
 
 A shared fixture with placeholder values lives in the repository's
 [`Contract`](https://github.com/Cratis/AuthProxy/tree/main/Contract) folder in JSON and environment-variable form.
-The specifications bind both against every provider kind, so a producer can test against the same files.
+The specifications bind both against every provider kind, so a producer can test against the same files. The two
+forms are one contract and are held to carrying the same keys; the fixture leaves every optional key that changes
+sign-in behaviour — such as `onboarding.expectedAccountCheck` below — out, so it stays the default contract, and
+each of those keys is specified on top of both forms instead.
 
 ## The provider list
 
