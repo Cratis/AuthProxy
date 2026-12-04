@@ -167,7 +167,10 @@ public class ExpectedAccountEnvelopeValidator(IOptionsMonitor<C.AuthProxy> confi
         return new TokenValidationParameters
         {
             IssuerSigningKeys = keys,
-            TryAllIssuerSigningKeys = false,
+
+            // Only the keys resolved above are ever tried — the one the metadata document publishes under the
+            // envelope's own key identifier, or the single pinned key, which carries no identifier of its own.
+            TryAllIssuerSigningKeys = true,
             ValidAlgorithms = [InvitationTokenKeys.Algorithm],
             RequireSignedTokens = true,
             RequireExpirationTime = true,

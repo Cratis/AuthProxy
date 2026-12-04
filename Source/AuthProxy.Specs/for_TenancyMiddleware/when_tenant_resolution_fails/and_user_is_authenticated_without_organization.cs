@@ -53,9 +53,13 @@ public class and_user_is_authenticated_without_organization : Specification
 
     [Fact] void should_not_call_next() => Assert.False(_nextCalled);
 
-    // The session records no provider, so there is no account to come back as and the page hides the action
-    // rather than offering a link that cannot work.
-    [Fact] void should_hide_the_recovery_action() => Substitutions()[Authentication.AnotherAccountChallenge.HiddenToken].ShouldEqual("hidden");
+    [Fact]
+    void should_hide_the_recovery_action()
+    {
+        // The session records no provider, so there is no account to come back as and the page hides the action
+        // rather than offering a link that cannot work.
+        Substitutions()[Authentication.AnotherAccountChallenge.HiddenToken].ShouldEqual("hidden");
+    }
 
     [Fact] void should_offer_no_recovery_address() => Substitutions()[Authentication.AnotherAccountChallenge.UrlToken].ShouldBeEmpty();
 
