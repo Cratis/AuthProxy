@@ -10,6 +10,8 @@
         h1 { font-size: 1.5rem; font-weight: 700; margin: 0 0 .75rem; color: #333; }
         p  { color: #666; margin: 0 0 1rem; }
         p:last-child { margin: 0; }
+        a.button { display: inline-block; background: #333; color: #fff; text-decoration: none; border-radius: 6px; padding: .65rem 1.4rem; font-size: .95rem; font-weight: 600; margin-top: 1.5rem; }
+        a.button:hover { background: #111; }
     </style>
 </head>
 <body>
@@ -17,6 +19,7 @@
         <h1>Account Already Exists</h1>
         <p>An account is already registered for your identity.</p>
         <p>Please sign in with your existing account instead of accepting the invitation again.</p>
+        <a class="button" href="/.cratis/logout?redirect=/">Sign out</a>
     </div>
 </body>
 </html>

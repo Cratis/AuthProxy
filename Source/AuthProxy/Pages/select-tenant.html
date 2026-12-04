@@ -13,6 +13,8 @@
         .tenant-btn { display: block; padding: .75rem 1.5rem; border-radius: 6px; background: #0078d4; color: #fff; text-decoration: none; font-size: 1rem; font-weight: 600; transition: background .15s; }
         .tenant-btn:hover { background: #005a9e; }
         .error { color: #c00; font-size: .9rem; margin-top: 1rem; }
+        a.button { display: inline-block; background: #333; color: #fff; text-decoration: none; border-radius: 6px; padding: .65rem 1.4rem; font-size: .95rem; font-weight: 600; margin-top: 1.5rem; }
+        a.button:hover { background: #111; }
     </style>
 </head>
 <body>
@@ -23,6 +25,7 @@
         <p id="error" class="error" style="display:none">
             Unable to load tenant options. Please refresh and try again.
         </p>
+        <a class="button" href="/.cratis/logout?redirect=/">Sign out</a>
     </div>
     <script>
         (function () {
