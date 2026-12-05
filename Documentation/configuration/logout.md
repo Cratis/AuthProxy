@@ -17,7 +17,7 @@ the authentication challenge stages, so it never bounces the user to a login pro
 
 A **Sign out** link to this endpoint is built into every built-in error page a signed-in person can reach
 (see [Signing out from a page](well-known-pages.md#signing-out-from-a-page)). Any application error screen —
-no license, no access — should do the same: a plain `<a href="/.cratis/logout?redirect=/">` is all it takes.
+no license, no access — should do the same: a plain link to this endpoint with `redirect` set to the home page is all it takes.
 
 ---
 
