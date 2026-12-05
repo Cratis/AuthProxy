@@ -592,19 +592,44 @@ public static class AuthenticationServiceCollectionExtensions
         }
     }
 
+    // The request's own prompt overrides a static one from AuthorizationParameters, as it does for OIDC providers,
+    // instead of sending the parameter twice.
+    static string WithPrompt(string redirectUri, string prompt)
+    {
+        var uri = new Uri(redirectUri);
+        var query = QueryHelpers.ParseQuery(uri.Query);
+        if (!query.Remove("prompt"))
+        {
+            return QueryHelpers.AddQueryString(redirectUri, "prompt", prompt);
+        }
+
+        var withoutQuery = uri.GetLeftPart(UriPartial.Path);
+        var rebuilt = QueryHelpers.AddQueryString(withoutQuery, query.SelectMany(pair => pair.Value.Select(value => new KeyValuePair<string, string?>(pair.Key, value))));
+        return QueryHelpers.AddQueryString(rebuilt, "prompt", prompt);
+    }
+
     static OAuthEvents CreateOAuthEvents(C.OAuthProvider provider, string scheme)
     {
         return new OAuthEvents
         {
             // GitHub is the one OAuth provider whose authorization vocabulary AuthProxy knows: it steers account
-            // selection with `login`, not `login_hint`. Every other OAuth provider is left exactly as it was —
-            // guessing a parameter name there is a silent protocol error, not a hint.
+            // selection with `login`, not `login_hint`, and shows its account picker for `prompt=select_account`.
+            // Every other OAuth provider is left exactly as it was — guessing a parameter name there is a silent
+            // protocol error, not a hint.
             OnRedirectToAuthorizationEndpoint = context =>
             {
                 var redirectUri = context.RedirectUri;
-                if (provider.Type == C.OidcProviderType.GitHub && LoginHintChallenge.TryGet(context.Properties, out var hint))
+                if (provider.Type == C.OidcProviderType.GitHub)
                 {
-                    redirectUri = QueryHelpers.AddQueryString(redirectUri, "login", hint);
+                    if (LoginHintChallenge.TryGet(context.Properties, out var hint))
+                    {
+                        redirectUri = QueryHelpers.AddQueryString(redirectUri, "login", hint);
+                    }
+
+                    if (LoginHintChallenge.SelectAccountRequested(context.Properties))
+                    {
+                        redirectUri = WithPrompt(redirectUri, "select_account");
+                    }
                 }
 
                 context.Response.Redirect(redirectUri);
