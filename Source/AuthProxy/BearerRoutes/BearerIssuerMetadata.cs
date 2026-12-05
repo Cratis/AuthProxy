@@ -31,7 +31,8 @@ public sealed class BearerIssuerMetadata(
     /// </summary>
     public static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(30);
 
-    readonly ConcurrentDictionary<(string Issuer, string Address, bool RequireHttps), BearerIssuerMetadataCache> _caches = new();
+    readonly ConcurrentDictionary<(string Issuer, string Address, bool RequireHttps, string? TrustedKeyOrigin), BearerIssuerMetadataCache> _caches = new();
+    readonly BearerIssuerDocuments _documents = new(httpClientFactory, logger);
     readonly CancellationTokenSource _shutdown = new();
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
 
@@ -39,7 +40,7 @@ public sealed class BearerIssuerMetadata(
     public async Task<IReadOnlyCollection<SecurityKey>?> GetSigningKeys(ResolvedBearerIssuer issuer, CancellationToken cancellationToken, bool refresh = false)
     {
         var cache = CacheFor(issuer);
-        if (!refresh && cache.Configuration is { } available)
+        if (!refresh && cache.SigningKeys is { } available)
         {
             if (cache.Gate.Wait(0))
             {
@@ -54,7 +55,7 @@ public sealed class BearerIssuerMetadata(
                 }
             }
 
-            return [.. available.SigningKeys];
+            return [.. available];
         }
 
         await cache.Gate.WaitAsync(cancellationToken);
@@ -65,7 +66,7 @@ public sealed class BearerIssuerMetadata(
                 await Retrieve(issuer, cache, refresh, cancellationToken);
             }
 
-            return cache.Configuration is { } cached ? [.. cached.SigningKeys] : null;
+            return cache.SigningKeys is { } cached ? [.. cached] : null;
         }
         finally
         {
@@ -88,7 +89,7 @@ public sealed class BearerIssuerMetadata(
     {
         var now = _clock.GetUtcNow();
         return now >= cache.RetryAfter &&
-            (cache.Configuration is null || now >= cache.AutomaticRefreshAfter || (refresh && now >= cache.RequestedRefreshAfter));
+            (cache.SigningKeys is null || now >= cache.AutomaticRefreshAfter || (refresh && now >= cache.RequestedRefreshAfter));
     }
 
     async Task RefreshInBackground(ResolvedBearerIssuer issuer, BearerIssuerMetadataCache cache)
@@ -116,17 +117,15 @@ public sealed class BearerIssuerMetadata(
 
         try
         {
-            var configuration = await OpenIdConnectConfigurationRetriever.GetAsync(issuer.MetadataAddress, cache.Retriever, cancellationToken);
-            if (string.Equals(configuration.Issuer, issuer.Issuer, StringComparison.Ordinal))
+            var keys = await _documents.ReadSigningKeys(issuer, cancellationToken);
+            if (keys is null)
             {
-                cache.Configuration = configuration;
-                cache.AutomaticRefreshAfter = _clock.GetUtcNow() + ConfigurationManager<OpenIdConnectConfiguration>.DefaultAutomaticRefreshInterval;
-            }
-            else
-            {
-                logger.IssuerMetadataNamesAnotherIssuer(issuer.Issuer, issuer.MetadataAddress);
                 cache.RetryAfter = _clock.GetUtcNow() + RefreshInterval;
+                return;
             }
+
+            cache.SigningKeys = keys;
+            cache.AutomaticRefreshAfter = _clock.GetUtcNow() + ConfigurationManager<OpenIdConnectConfiguration>.DefaultAutomaticRefreshInterval;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -141,10 +140,6 @@ public sealed class BearerIssuerMetadata(
 
     BearerIssuerMetadataCache CacheFor(ResolvedBearerIssuer issuer) =>
         _caches.GetOrAdd(
-            (issuer.Issuer, issuer.MetadataAddress, issuer.RequireHttps),
-            static (key, factory) => new BearerIssuerMetadataCache(new HttpDocumentRetriever(factory.CreateClient(BearerRouteDefaults.MetadataHttpClientName))
-            {
-                RequireHttps = key.RequireHttps,
-            }),
-            httpClientFactory);
+            (issuer.Issuer, issuer.MetadataAddress, issuer.RequireHttps, issuer.TrustedKeyOrigin),
+            static _ => new BearerIssuerMetadataCache());
 }

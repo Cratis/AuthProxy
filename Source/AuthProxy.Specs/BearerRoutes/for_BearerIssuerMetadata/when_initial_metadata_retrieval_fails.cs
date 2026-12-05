@@ -11,15 +11,13 @@ public class when_initial_metadata_retrieval_fails : Specification
 {
     readonly ResolvedBearerIssuer _issuer = new("https://issuer.example.test/", "https://issuer.example.test/metadata", ["at+jwt"], true);
     readonly FailingMetadataHandler _handler = new();
-    HttpClient _client;
     BearerIssuerMetadata _metadata;
     IReadOnlyCollection<SecurityKey>?[] _results;
 
     void Establish()
     {
-        _client = new HttpClient(_handler);
         var factory = Substitute.For<IHttpClientFactory>();
-        factory.CreateClient(Arg.Any<string>()).Returns(_client);
+        factory.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(_handler, disposeHandler: false));
         _metadata = new BearerIssuerMetadata(factory, NullLogger<BearerIssuerMetadata>.Instance);
     }
 
@@ -36,7 +34,7 @@ public class when_initial_metadata_retrieval_fails : Specification
     void Destroy()
     {
         _metadata.Dispose();
-        _client.Dispose();
+        _handler.Dispose();
     }
 
     [Fact] void should_return_unavailable_for_every_waiting_request() => _results.All(_ => _ is null).ShouldBeTrue();

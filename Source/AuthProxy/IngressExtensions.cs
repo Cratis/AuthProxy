@@ -218,8 +218,7 @@ public static class IngressExtensions
         app.Use((context, next) =>
         {
             ForwardedIdentityTenantHeader.Strip(context.Request.Headers, context.RequestServices.GetRequiredService<IOptionsMonitor<C.AuthProxy>>().CurrentValue);
-            AnonymousPaths.CaptureRouteDisposition(context);
-            return next(context);
+            return AnonymousPaths.TryCaptureRouteDisposition(context) ? next(context) : UniformDenial.Write(context);
         });
 
         // Still ahead of the pages, static files and authentication: a bearer route is answered here,

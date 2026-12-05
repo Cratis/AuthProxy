@@ -184,6 +184,11 @@ public static class BearerRouteTable
             return false;
         }
 
+        if (!TryResolveTrustedKeyOrigin(issuer, isLoopbackHttp, out var trustedKeyOrigin))
+        {
+            return false;
+        }
+
         var tokenTypes = issuer.TokenTypes.Where(_ => !string.IsNullOrWhiteSpace(_)).Select(_ => _.Trim()).ToArray();
         resolved = new ResolvedBearerIssuer(
             issuer.Issuer.Trim(),
@@ -191,6 +196,7 @@ public static class BearerRouteTable
             tokenTypes.Length > 0 ? tokenTypes : C.BearerIssuer.DefaultTokenTypes,
             RequireHttps: !isLoopbackHttp)
         {
+            TrustedKeyOrigin = trustedKeyOrigin,
             Introspection = issuer.Introspection,
         };
 
@@ -240,6 +246,13 @@ public static class BearerRouteTable
         return false;
     }
 
+    /// <summary>
+    /// Gets the normalized origin of an address: its lower-case scheme, host and effective port.
+    /// </summary>
+    /// <param name="address">The address.</param>
+    /// <returns>The origin.</returns>
+    internal static string OriginOf(Uri address) => $"{address.Scheme}://{address.IdnHost.ToLowerInvariant()}:{address.Port}";
+
     static bool TryResolve(string serviceName, string backendBaseUrl, C.BearerRoute route, out ResolvedBearerRoute resolved)
     {
         resolved = default!;
@@ -285,6 +298,27 @@ public static class BearerRouteTable
         !string.IsNullOrEmpty(uri.Query)
         || !string.IsNullOrEmpty(uri.Fragment)
         || !string.IsNullOrEmpty(uri.UserInfo);
+
+    static bool TryResolveTrustedKeyOrigin(C.BearerIssuer issuer, bool issuerIsLoopbackHttp, out string? origin)
+    {
+        origin = null;
+        if (string.IsNullOrWhiteSpace(issuer.TrustedKeyOrigin))
+        {
+            return true;
+        }
+
+        if (!TryParseAuthorityUri(issuer.TrustedKeyOrigin, out var uri, out var originIsLoopbackHttp)
+            || !IsOriginOnly(uri, originIsLoopbackHttp, issuerIsLoopbackHttp))
+        {
+            return false;
+        }
+
+        origin = OriginOf(uri);
+        return true;
+    }
+
+    static bool IsOriginOnly(Uri uri, bool isLoopbackHttp, bool issuerIsLoopbackHttp) =>
+        uri.AbsolutePath == "/" && (issuerIsLoopbackHttp || !isLoopbackHttp);
 
     static string? ResolveMetadataAddress(C.BearerIssuer issuer, Uri issuerUri, bool isLoopbackHttp)
     {

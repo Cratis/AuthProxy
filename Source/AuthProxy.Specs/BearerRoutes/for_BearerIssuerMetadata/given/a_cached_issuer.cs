@@ -15,13 +15,11 @@ public class a_cached_issuer : Specification
     protected readonly MetadataHandler Handler = new();
     protected readonly MetadataClock Clock = new();
     protected BearerIssuerMetadata Metadata;
-    HttpClient _client;
 
     async Task Establish()
     {
-        _client = new HttpClient(Handler);
         var factory = Substitute.For<IHttpClientFactory>();
-        factory.CreateClient(Arg.Any<string>()).Returns(_client);
+        factory.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(Handler, disposeHandler: false));
         Metadata = new BearerIssuerMetadata(factory, NullLogger<BearerIssuerMetadata>.Instance, Clock);
         await Metadata.GetSigningKeys(Issuer, CancellationToken.None);
     }
@@ -30,7 +28,7 @@ public class a_cached_issuer : Specification
     {
         Handler.Release.TrySetResult();
         Metadata.Dispose();
-        _client.Dispose();
+        Handler.Dispose();
     }
 
     protected class MetadataClock : TimeProvider
@@ -57,6 +55,8 @@ public class a_cached_issuer : Specification
         internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal bool Unavailable { get; set; }
+        internal bool EmptyKeys { get; set; }
+        internal bool UnusableKeys { get; set; }
         internal bool Delay { get; set; }
         internal int Requests { get; private set; }
 
@@ -77,6 +77,24 @@ public class a_cached_issuer : Specification
                     {
                         issuer = Unavailable ? "https://another-issuer.example.test/" : "https://issuer.example.test/",
                         jwks_uri = "https://issuer.example.test/keys",
+                    })),
+                };
+            }
+
+            if (EmptyKeys)
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"keys":[]}""") };
+            }
+
+            if (UnusableKeys)
+            {
+                using var small = RSA.Create(1024);
+                var weak = small.ExportParameters(false);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new
+                    {
+                        keys = new[] { new { kty = "RSA", use = "sig", kid = "weak", n = Base64UrlEncoder.Encode(weak.Modulus), e = Base64UrlEncoder.Encode(weak.Exponent) } },
                     })),
                 };
             }

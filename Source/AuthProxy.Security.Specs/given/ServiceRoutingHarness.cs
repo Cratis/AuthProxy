@@ -43,7 +43,13 @@ public class ServiceRoutingHarness : WebApplicationFactory<Program>
     /// <summary>
     /// Initializes a new instance of the <see cref="ServiceRoutingHarness"/> class.
     /// </summary>
-    public ServiceRoutingHarness()
+    public ServiceRoutingHarness() : this(false)
+    {
+    }
+
+    /// <summary>Initializes a deployment with optional path normalization at the reports origins.</summary>
+    /// <param name="normalizeReportsPaths">Whether to collapse repeated separators at the origins.</param>
+    protected ServiceRoutingHarness(bool normalizeReportsPaths)
     {
         // Protocol specs need a real HTTP upgrade feature, not TestServer's in-memory WebSocket feature.
         // The port comes from UseUrls in ConfigureWebHost: UseKestrel(port) rewrites the addresses after the minimal-hosting
@@ -52,10 +58,10 @@ public class ServiceRoutingHarness : WebApplicationFactory<Program>
         Directory.CreateDirectory(_pagesPath);
         File.WriteAllText(Path.Combine(_pagesPath, WellKnownPageNames.SelectProvider), "<html><body>Select Provider</body></html>");
 
-        Reports = RecordingBackend.Start().GetAwaiter().GetResult();
+        Reports = RecordingBackend.Start(normalizeReportsPaths).GetAwaiter().GetResult();
         Admin = RecordingBackend.Start().GetAwaiter().GetResult();
         Portal = RecordingBackend.Start().GetAwaiter().GetResult();
-        ReportsFrontend = RecordingBackend.Start().GetAwaiter().GetResult();
+        ReportsFrontend = RecordingBackend.Start(normalizeReportsPaths).GetAwaiter().GetResult();
     }
 
     /// <summary>Gets the origin of the service reached by <see cref="ReportsPrefix"/>.</summary>

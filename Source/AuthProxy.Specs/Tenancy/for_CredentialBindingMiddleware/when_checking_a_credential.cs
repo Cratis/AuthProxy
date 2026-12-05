@@ -5,6 +5,7 @@ using Cratis.AuthProxy.Authentication;
 using Cratis.AuthProxy.ForwardedIdentity;
 using Cratis.AuthProxy.OnBehalfSessions;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http.Features;
 using Yarp.ReverseProxy.Configuration;
 using Yarp.ReverseProxy.Forwarder;
 using Yarp.ReverseProxy.Model;
@@ -138,6 +139,7 @@ public class when_checking_a_credential : Specification
     {
         var context = Context();
         context.Request.Path = "/public";
+        context.Features.GetRequiredFeature<IHttpRequestFeature>().RawTarget = "/public";
         SetRoute(context, policy);
         var cookie = new SelectedTenantCookie(new EphemeralDataProtectionProvider());
         TenantResolutionResult[] resolutions = [new("tenant-a", C.TenantSourceIdentifierResolverType.Claim), new("tenant-b", C.TenantSourceIdentifierResolverType.Host)];
@@ -152,7 +154,7 @@ public class when_checking_a_credential : Specification
 
     static void SetRoute(HttpContext context, string? policy)
     {
-        var route = new RouteConfig { RouteId = "app", ClusterId = "app", AuthorizationPolicy = policy };
+        var route = new RouteConfig { RouteId = "app", ClusterId = "app", AuthorizationPolicy = policy, Metadata = new Dictionary<string, string> { [AnonymousPaths.PathPrefixMetadataKey] = "/public" } };
         context.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(new RouteModel(route, new ClusterState("app"), HttpTransformer.Default)), "proxied"));
     }
 
