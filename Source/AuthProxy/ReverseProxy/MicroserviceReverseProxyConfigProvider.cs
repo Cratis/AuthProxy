@@ -342,7 +342,7 @@ public class MicroserviceReverseProxyConfigProvider : IProxyConfigProvider, IDis
                 AuthorizationPolicy = AnonymousAuthorizationPolicy,
                 Match = new RouteMatch { Path = $"{path}/{{**catch-all}}" },
                 Order = 0,
-                Metadata = RouteMetadata(serviceName, stripPrefix, passing.Contains(path)),
+                Metadata = AnonymousRouteMetadata(serviceName, path, stripPrefix, passing.Contains(path)),
             };
 
             index++;
@@ -763,9 +763,10 @@ public class MicroserviceReverseProxyConfigProvider : IProxyConfigProvider, IDis
         return metadata;
     }
 
-    static Dictionary<string, string> RouteMetadata(string serviceName, string? stripPrefix, bool passCallerAuthorization)
+    static Dictionary<string, string> AnonymousRouteMetadata(string serviceName, PathString path, string? stripPrefix, bool passCallerAuthorization)
     {
         var metadata = ServiceMetadata(serviceName, stripPrefix);
+        metadata[AnonymousPaths.PathPrefixMetadataKey] = path.Value!;
         if (passCallerAuthorization)
         {
             metadata[AnonymousPaths.PassCallerAuthorizationMetadataKey] = bool.TrueString;

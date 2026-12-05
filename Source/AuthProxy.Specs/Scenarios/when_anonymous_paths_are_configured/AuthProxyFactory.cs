@@ -3,7 +3,9 @@
 
 using System.Net;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -82,6 +84,7 @@ public class AuthProxyFactory : WebApplicationFactory<Program>
 
         builder.ConfigureTestServices(services =>
         {
+            services.AddSingleton<IStartupFilter, TestServerRequestTarget>();
             services.AddAuthentication(TestAuthHandler.Scheme)
                 .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.Scheme, _ => { });
 
@@ -119,6 +122,22 @@ public class AuthProxyFactory : WebApplicationFactory<Program>
         /// <inheritdoc/>
         protected override Task<AuthenticateResult> HandleAuthenticateAsync() =>
             Task.FromResult(AuthenticateResult.NoResult());
+    }
+
+    /// <summary>Supplies a canonical target for TestServer scenarios that do not exercise wire-level parsing.</summary>
+    sealed class TestServerRequestTarget : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((context, continuation) =>
+            {
+                var request = context.Request;
+                context.Features.GetRequiredFeature<IHttpRequestFeature>().RawTarget =
+                    (request.PathBase + request.Path).ToUriComponent() + request.QueryString.ToUriComponent();
+                return continuation(context);
+            });
+            next(app);
+        };
     }
 
     /// <summary>Minimal IHttpClientFactory that routes all calls through a single handler.</summary>

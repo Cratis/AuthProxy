@@ -976,7 +976,20 @@ A token is accepted only when all of these hold:
 - It is a signed JWT (JWS); encrypted tokens and `alg: none` are refused. The algorithm is `RS256` or `ES256`.
 - Its `iss` is exactly one of the route's issuers.
 - Its signature verifies against a key in the issuer's JWKS. The metadata document (RFC 8414, or OpenID Connect
-  discovery) must name exactly the configured issuer. Metadata and keys are cached and refreshed periodically,
+  discovery) must name exactly the configured issuer before AuthProxy reads the keys. The advertised `jwks_uri`
+  must be absolute, free of user information and fragment, and use the same scheme, host and effective port as the
+  configured metadata address, or exactly the issuer's optional `TrustedKeyOrigin`. Set `TrustedKeyOrigin` only for a
+  provider that publishes keys from a different origin than its metadata: an absolute origin such as
+  `https://www.example.com` (scheme, host and optional port; no path, wildcard, query, fragment or user
+  information; plain HTTP only for a loopback development issuer). An unusable value makes the route unusable.
+  Upgrade note: an issuer whose keys were previously read from another origin stops working until that origin is set as
+  its `TrustedKeyOrigin`. RSA keys need a modulus of at least 2048 bits. Before import, the decoded modulus and
+  exponent are limited to 1024 and 8 bytes respectively. An RSA certificate supplied in `x5c` must match the published
+  public key; its validity period is checked during token validation. `ES256` keys must use P-256. AuthProxy skips
+  invalid entries individually. If the key address is refused or no usable keys remain, AuthProxy logs a warning
+  and keeps the last trusted keys. Both reads require HTTPS except for supported loopback development issuers,
+  never follow redirects, and are limited
+  to 64 KiB and 10 seconds per response. Signing keys are cached and refreshed periodically,
   and a token naming an unknown key triggers a refresh at most every 30 seconds per issuer, so key rotation needs
   no restart. An allowed refresh completes before validation is retried in the same request. Known-key lookups
   use cached keys without waiting for retrieval; due automatic refreshes and their retries run in the background.

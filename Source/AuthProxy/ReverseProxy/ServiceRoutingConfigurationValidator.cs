@@ -44,6 +44,7 @@ public class ServiceRoutingConfigurationValidator : IValidateOptions<C.AuthProxy
         var declaresRouting = hosts.Count > 0 || prefix is not null;
 
         failures.AddRange(RoutingShapeFailures(serviceName, service, declaresRouting));
+        failures.AddRange(AnonymousPathFailures(serviceName, service));
         failures.AddRange(PassCallerAuthorizationFailures(serviceName, service));
 
         return declaresRouting ? (serviceName, prefix, [.. hosts]) : null;
@@ -80,6 +81,11 @@ public class ServiceRoutingConfigurationValidator : IValidateOptions<C.AuthProxy
 
         return hosts;
     }
+
+    static IEnumerable<string> AnonymousPathFailures(string serviceName, C.Service service) =>
+        AnonymousPaths.Evaluate(service)
+            .Where(_ => _.IsUsable && !ForwardingPathPolicy.IsUnambiguous(_.Prefix))
+            .Select(_ => $"Service '{serviceName}': AnonymousPaths entry '{_.DeclaredForDisplay}' is not a canonical path. Use literal segments that do not end in '.'.");
 
     static IEnumerable<string> PassCallerAuthorizationFailures(string serviceName, C.Service service)
     {

@@ -146,6 +146,7 @@ public class SecurityHarness : WebApplicationFactory<Program>
     /// <inheritdoc/>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        TestServerRequestTarget.Configure(builder);
         builder
             .UseEnvironment("Production")
             .ConfigureLogging(logging => logging.AddProvider(Logs))
