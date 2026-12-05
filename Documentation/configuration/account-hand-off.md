@@ -47,12 +47,12 @@ whichever provider the person picks, exactly as it already carries
 
 ### What each provider type receives
 
-| Provider type | Parameter sent |
-| --- | --- |
-| Any OpenID Connect provider (`Google`, `Microsoft`, `Apple`, `CratisIdentity`, a custom OIDC provider) | `login_hint` |
-| `GitHub` | `login` |
-| Any other OAuth provider | nothing |
-| `Code` | nothing — there is no authorization request |
+| Provider type | For `login_hint` | For `select_account=1` |
+| --- | --- | --- |
+| Any OpenID Connect provider (`Google`, `Microsoft`, `Apple`, `CratisIdentity`, a custom OIDC provider) | `login_hint` | `prompt=select_account` |
+| `GitHub` | `login` | `prompt=select_account` |
+| Any other OAuth provider | nothing | nothing |
+| `Code` | nothing — there is no authorization request | nothing |
 
 An OAuth provider other than GitHub is left alone deliberately. AuthProxy does not know its
 authorization vocabulary, and guessing a parameter name is a silent protocol error, not a hint. The
