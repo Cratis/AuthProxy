@@ -592,8 +592,13 @@ public static class AuthenticationServiceCollectionExtensions
         }
     }
 
-    // The request's own prompt overrides a static one from AuthorizationParameters, as it does for OIDC providers,
-    // instead of sending the parameter twice.
+    /// <summary>
+    /// Sets the authorization request's prompt, replacing a static one from the provider's authorization parameters
+    /// instead of sending the parameter twice — the same override order OIDC providers follow.
+    /// </summary>
+    /// <param name="redirectUri">The authorization request URL.</param>
+    /// <param name="prompt">The prompt to send.</param>
+    /// <returns>The authorization request URL with exactly one prompt.</returns>
     static string WithPrompt(string redirectUri, string prompt)
     {
         var uri = new Uri(redirectUri);
