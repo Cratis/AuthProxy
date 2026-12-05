@@ -1,6 +1,6 @@
 ---
 title: Account Hand-off
-description: Carry the account a sign-in is meant for from one application to a host behind AuthProxy, so the host never silently completes as a different account at the same identity provider.
+description: Carry the account a sign-in is meant for from one application to a host behind AuthProxy, so the host never completes as a different account at the provider.
 ---
 
 # Account Hand-off
