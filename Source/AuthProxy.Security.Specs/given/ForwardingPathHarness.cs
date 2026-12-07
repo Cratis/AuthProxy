@@ -13,6 +13,21 @@ public class ForwardingPathHarness : ServiceRoutingHarness
     /// <summary>The host of the deny-listed portal service.</summary>
     public const string PortalHost = "portal.example.test";
 
+    readonly bool _usePathRules;
+
+    /// <summary>Initializes the forwarding policy deployment.</summary>
+    public ForwardingPathHarness() : this(false, true)
+    {
+    }
+
+    /// <summary>Initializes a deployment with optional path normalization and forwarding rules.</summary>
+    /// <param name="normalizeReportsPaths">Whether the reports origins collapse repeated separators.</param>
+    /// <param name="usePathRules">Whether to configure the forwarding rules.</param>
+    protected ForwardingPathHarness(bool normalizeReportsPaths, bool usePathRules) : base(normalizeReportsPaths)
+    {
+        _usePathRules = usePathRules;
+    }
+
     /// <summary>Sends a request target verbatim so Kestrel, rather than Uri, normalizes it.</summary>
     /// <param name="method">The HTTP method.</param>
     /// <param name="requestTarget">The raw request target.</param>
@@ -68,6 +83,11 @@ public class ForwardingPathHarness : ServiceRoutingHarness
     /// <inheritdoc/>
     protected override void AddSettings(IDictionary<string, string?> settings)
     {
+        if (!_usePathRules)
+        {
+            return;
+        }
+
         const string reports = $"{C.AuthProxy.SectionKey}:Services:reports";
         const string portal = $"{C.AuthProxy.SectionKey}:Services:portal";
         AddPaths(settings, $"{reports}:ForwardedPaths", ["/api/allowed", "/api/routing-websocket", "/api/routing-events", "/api/health", "/"]);

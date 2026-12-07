@@ -13,6 +13,17 @@ namespace Cratis.AuthProxy.BearerRoutes;
 public sealed record ResolvedBearerIssuer(string Issuer, string MetadataAddress, IReadOnlyList<string> TokenTypes, bool RequireHttps)
 {
     /// <summary>
+    /// Gets whether to enforce the issuer's signing-key origin restriction rather than warn.
+    /// </summary>
+    public bool RestrictKeyOrigin { get; init; }
+
+    /// <summary>
+    /// Gets the normalized extra origin the signing keys may be read from when the restriction is enforced,
+    /// or <see langword="null"/> to permit only the metadata origin.
+    /// </summary>
+    public string? TrustedKeyOrigin { get; init; }
+
+    /// <summary>
     /// Gets how the issuer is asked whether a validated token is still active, or <see langword="null"/> when it is not.
     /// </summary>
     public Configuration.BearerIssuerIntrospection? Introspection { get; init; }

@@ -20,10 +20,10 @@ namespace Cratis.AuthProxy.Security.given;
 /// </param>
 public sealed class CapturedLogs(LogLevel minimumLevel = LogLevel.Warning) : ILoggerProvider
 {
-    readonly ConcurrentQueue<string> _messages = new();
+    readonly ConcurrentQueue<(LogLevel Level, EventId Event, string Message)> _entries = new();
 
     /// <inheritdoc/>
-    public ILogger CreateLogger(string categoryName) => new Sink(_messages, minimumLevel);
+    public ILogger CreateLogger(string categoryName) => new Sink(_entries, minimumLevel);
 
     /// <inheritdoc/>
     public void Dispose()
@@ -36,14 +36,19 @@ public sealed class CapturedLogs(LogLevel minimumLevel = LogLevel.Warning) : ILo
     /// <param name="fragments">The fragments that must all appear in one message.</param>
     /// <returns><see langword="true"/> when one message mentions them all; otherwise <see langword="false"/>.</returns>
     public bool Mentioning(params string[] fragments) =>
-        _messages.Any(message => fragments.All(fragment => message.Contains(fragment, StringComparison.Ordinal)));
+        _entries.Any(entry => fragments.All(fragment => entry.Message.Contains(fragment, StringComparison.Ordinal)));
+
+    /// <summary>Counts occurrences of a named warning event.</summary>
+    /// <param name="eventName">The structured event name.</param>
+    /// <returns>The number of matching warnings.</returns>
+    public int CountWarnings(string eventName) => _entries.Count(entry => entry.Level == LogLevel.Warning && entry.Event.Name == eventName);
 
     /// <summary>
-    /// Records formatted messages into the owning capture.
+    /// Records structured events and formatted messages into the owning capture.
     /// </summary>
-    /// <param name="messages">Where to record them.</param>
+    /// <param name="entries">Where to record them.</param>
     /// <param name="minimumLevel">The lowest level recorded.</param>
-    sealed class Sink(ConcurrentQueue<string> messages, LogLevel minimumLevel) : ILogger
+    sealed class Sink(ConcurrentQueue<(LogLevel Level, EventId Event, string Message)> entries, LogLevel minimumLevel) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => null;
@@ -54,7 +59,7 @@ public sealed class CapturedLogs(LogLevel minimumLevel = LogLevel.Warning) : ILo
         {
             if (IsEnabled(logLevel))
             {
-                messages.Enqueue(formatter(state, exception));
+                entries.Enqueue((logLevel, eventId, formatter(state, exception)));
             }
         }
     }

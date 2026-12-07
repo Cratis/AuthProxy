@@ -11,6 +11,15 @@ internal static partial class BearerRoutesLogging
     [LoggerMessage(LogLevel.Warning, "The metadata at '{MetadataAddress}' does not name the configured issuer '{Issuer}'. Tokens from that issuer are refused until it does.")]
     internal static partial void IssuerMetadataNamesAnotherIssuer(this ILogger logger, string issuer, string metadataAddress);
 
+    [LoggerMessage(LogLevel.Warning, "The metadata at '{MetadataAddress}' of issuer '{Issuer}' has no usable signing-key address on a permitted origin. Tokens from that issuer are refused until it does.")]
+    internal static partial void IssuerKeyAddressRefused(this ILogger logger, string issuer, string metadataAddress);
+
+    [LoggerMessage(LogLevel.Warning, "Issuer '{Issuer}' advertises signing keys on origin '{KeyOrigin}', which is allowed because RestrictKeyOrigin is off. If this origin is expected, set TrustedKeyOrigin before enabling RestrictKeyOrigin.")]
+    internal static partial void IssuerKeyOriginAllowedWithoutRestriction(this ILogger logger, string issuer, string keyOrigin);
+
+    [LoggerMessage(LogLevel.Warning, "The signing-key document of issuer '{Issuer}' (metadata at '{MetadataAddress}') holds no usable signing keys. Previously trusted keys, if any, stay in use.")]
+    internal static partial void IssuerKeySetEmpty(this ILogger logger, string issuer, string metadataAddress);
+
     [LoggerMessage(LogLevel.Warning, "The metadata or signing keys of issuer '{Issuer}' could not be retrieved from '{MetadataAddress}'.")]
     internal static partial void IssuerMetadataUnavailable(this ILogger logger, Exception exception, string issuer, string metadataAddress);
 

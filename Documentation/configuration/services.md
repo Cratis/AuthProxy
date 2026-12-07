@@ -497,6 +497,21 @@ as the built-in invite, registration and authentication-UI paths.
 Because an entry covers everything below it, name the specific leaf path whenever a sibling under the
 same parent is not public.
 
+Send anonymous requests with a canonical path. A canonical path is the path exactly as sent, with no
+empty segments, no `.` or `..` segments, no encoded separators (`%2F`), no encoded unreserved characters
+(`%65` for `e`), no backslashes or `;` path parameters, and no segment ending in `.`. An absolute-form
+request target (`GET http://host/path`) is accepted when its path component is canonical. AuthProxy checks
+both the incoming path and the path it will forward after any configured `StripPathPrefix`, even for a service
+with no forwarding rules. An exact match on a stripped service prefix, with or without a trailing `/`, can
+still forward to `/`. The query string is not part of the check.
+
+`Cratis:AuthProxy:RequireCanonicalAnonymousPaths` defaults to `false`: AuthProxy reports requests that would
+fail the check in a warning per selected route, without refusing them on that basis. Review these warnings and
+update any clients that send non-canonical paths, then enable the setting. With the setting enabled, a request
+that fails the check (including when the original request target is unavailable) receives `404` locally, without
+trying another route or forwarding any headers. When the original request target is unavailable and the setting
+is off, the request can still be forwarded, but not with the caller's `Authorization` header.
+
 ### What a valid entry looks like
 
 An entry must be a rooted path whose segments are made only of the characters `A–Z`, `a–z`, `0–9`, `-`,
@@ -518,10 +533,12 @@ would otherwise have meant one thing to the reader and another to the proxy:
 | A path AuthProxy answers itself | `/.cratis`, `/.cratis/token`, `/_pages`, `/invite`, `/register`, `/signin-microsoft` | These do not become "more public" — they take the endpoint *away* from AuthProxy and hand it to a backend. |
 
 A dot *inside* a segment is fine, so `/.well-known/acme-challenge` and `/public/health.json` are both
-valid. Only a segment that is exactly `.` or `..` is refused.
+valid. AuthProxy refuses segments that are exactly `.` or `..`. A declaration with any other segment
+ending in `.` is still accepted, with a startup warning. Rename such segments before enabling
+`RequireCanonicalAnonymousPaths`: no canonical request path can match them.
 
-A refused entry is reported at startup as a warning naming the entry and the reason, so a declared path
-that still returns the selection page can be diagnosed from the log rather than by inspection.
+Refused entries are reported at startup as warnings naming the entry and the reason. Their paths remain
+authenticated.
 
 `/api` chooses the endpoint the same way the authenticated routes do: a prefix under `/api` is served by
 the service's `Backend`, anything else by its `Frontend`, falling back to whichever endpoint the service
@@ -1029,6 +1046,8 @@ every token-authenticated request instead.
 |----------|------|---------|-------------|
 | `Issuer` | `string` | — | The issuer identifier. The token's `iss` and the issuer metadata's `issuer` must both be exactly this value. HTTPS, or plain HTTP on a loopback host for development. |
 | `MetadataAddress` | `string` | RFC 8414 address | The metadata document. Defaults to `/.well-known/oauth-authorization-server` inserted between the issuer's host and path. An OpenID Connect discovery document works too. |
+| `RestrictKeyOrigin` | `bool` | `false` | Enable after checking the origin of the issuer's JWKS. When enabled, AuthProxy refuses signing keys from origins other than the metadata origin or `TrustedKeyOrigin`. When disabled, it warns instead. |
+| `TrustedKeyOrigin` | `string` | `null` | Optional additional origin for a provider that intentionally publishes its keys separately from its metadata. See [bearer issuer validation](authentication.md#validation). |
 | `TokenTypes` | `string[]` | `at+jwt`, `application/at+jwt` | Accepted JWT `typ` header values, so an ID token cannot be presented as an access token. |
 | `Introspection` | `BearerIssuerIntrospectionConfig` | `null` | Ask the issuer, per request, whether a validated token is still active (RFC 7662), so a revoked token is refused within `CacheDuration`. Off when unset. See [Revocation: edge introspection](authentication.md#revocation-edge-introspection). |
 

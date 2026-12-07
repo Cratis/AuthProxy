@@ -46,7 +46,7 @@ public static class BearerRouteServiceCollectionExtensions
             client.MaxResponseContentBufferSize = MaximumMetadataSize;
         })
 
-            // An issuer's response cannot choose a second address for AuthProxy to fetch.
+            // Apply the same transport settings to metadata and signing keys.
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 
         // The deadline of an introspection call is the issuer's configured Timeout, enforced by the call itself.

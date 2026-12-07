@@ -1,8 +1,11 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Buffers;
 using System.Runtime.CompilerServices;
 using Cratis.AuthProxy.ReverseProxy;
+using Microsoft.AspNetCore.Http.Features;
+using Yarp.ReverseProxy.Configuration;
 using Yarp.ReverseProxy.Model;
 using C = Cratis.AuthProxy.Configuration;
 
@@ -28,6 +31,9 @@ namespace Cratis.AuthProxy;
 /// </remarks>
 public static class AnonymousPaths
 {
+    /// <summary>The route metadata key for the selected anonymous path's declared prefix.</summary>
+    internal const string PathPrefixMetadataKey = "Cratis.AuthProxy.AnonymousPathPrefix";
+
     /// <summary>The route metadata key marking an anonymous route whose caller Authorization header is forwarded.</summary>
     internal const string PassCallerAuthorizationMetadataKey = "Cratis.AuthProxy.PassCallerAuthorization";
 
@@ -43,7 +49,12 @@ public static class AnonymousPaths
     /// </summary>
     static readonly ConditionalWeakTable<C.AuthProxy, string[]> _resolvedPrefixes = [];
 
+    static readonly SearchValues<char> _schemeCharacters = SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-.");
+
     static readonly object _routeDispositionKey = new();
+
+    /// <summary>Records warned configured routes without keeping rebuilt routes alive.</summary>
+    static readonly ConditionalWeakTable<RouteConfig, object> _warnedRoutes = [];
 
     /// <summary>
     /// Gets the usable, de-duplicated anonymous path prefixes declared by a single service.
@@ -155,7 +166,28 @@ public static class AnonymousPaths
 
     /// <summary>Captures the authoritative route disposition after routing, before any bearer inspection.</summary>
     /// <param name="context">The routed request.</param>
-    internal static void CaptureRouteDisposition(HttpContext context) => _ = Disposition(context);
+    /// <param name="requireCanonicalPath">Whether to refuse ambiguous paths rather than warn.</param>
+    /// <param name="logger">The request-boundary logger.</param>
+    /// <returns>False when the selected route must be refused locally.</returns>
+    internal static bool TryCaptureRouteDisposition(HttpContext context, bool requireCanonicalPath, ILogger logger)
+    {
+        if (Disposition(context).NonCanonicalRoute is not { } route)
+        {
+            return true;
+        }
+
+        if (requireCanonicalPath)
+        {
+            return false;
+        }
+
+        if (logger.IsEnabled(LogLevel.Warning) && _warnedRoutes.TryAdd(route, _routeDispositionKey))
+        {
+            logger.NonCanonicalAnonymousPathAllowed(route.RouteId, route.Metadata?.GetValueOrDefault(PathPrefixMetadataKey));
+        }
+
+        return true;
+    }
 
     /// <summary>Restores the selected endpoint after the static-file middleware has had an endpoint-free request.</summary>
     /// <param name="context">The routed request.</param>
@@ -179,19 +211,90 @@ public static class AnonymousPaths
             route?.AuthorizationPolicy,
             MicroserviceReverseProxyConfigProvider.AnonymousAuthorizationPolicy,
             StringComparison.OrdinalIgnoreCase);
-        var passthrough = anonymous
-            && route?.Metadata is { } metadata
-            && metadata.TryGetValue(PassCallerAuthorizationMetadataKey, out var value)
-            && string.Equals(value, bool.TrueString, StringComparison.OrdinalIgnoreCase);
-        disposition = new RouteDisposition(endpoint, anonymous, passthrough);
+        var metadata = route?.Metadata;
+        var target = anonymous ? context.Features.Get<IHttpRequestFeature>()?.RawTarget : null;
+        var passthrough = !string.IsNullOrEmpty(target) && string.Equals(
+            metadata?.GetValueOrDefault(PassCallerAuthorizationMetadataKey),
+            bool.TrueString,
+            StringComparison.OrdinalIgnoreCase);
+        var nonCanonicalRoute = anonymous && !MatchesSelectedRoute(context.Request, target, metadata) ? route : null;
+        disposition = new RouteDisposition(endpoint, anonymous, passthrough, nonCanonicalRoute);
         context.Items[_routeDispositionKey] = disposition;
         return disposition;
     }
+
+    static bool MatchesSelectedRoute(HttpRequest request, string? target, IReadOnlyDictionary<string, string>? metadata)
+    {
+        if (metadata is null || !metadata.TryGetValue(PathPrefixMetadataKey, out var prefix))
+        {
+            return false;
+        }
+
+        return request.Path.StartsWithSegments(prefix)
+            && ForwardingPathPolicy.IsUnambiguous(request.Path)
+            && MatchesRequestTarget(request, target)
+            && MatchesMappedPath(request.Path, prefix, metadata.GetValueOrDefault(ServiceRoutes.StripPathPrefixMetadataKey));
+    }
+
+    static bool MatchesMappedPath(PathString path, PathString prefix, string? stripPrefix)
+    {
+        var mappedPrefix = ForwardingPathPolicy.EffectivePath(prefix, stripPrefix);
+        var mappedPath = ForwardingPathPolicy.EffectivePath(path, stripPrefix);
+        return ForwardingPathPolicy.IsUnambiguous(mappedPath)
+            && (mappedPrefix == "/" || mappedPath.StartsWithSegments(mappedPrefix));
+    }
+
+    static bool MatchesRequestTarget(HttpRequest request, string? target)
+    {
+        if (string.IsNullOrEmpty(target))
+        {
+            return false;
+        }
+
+        var rawPath = OriginalPath(target);
+        return rawPath.SequenceEqual(request.Path.ToUriComponent())
+            || rawPath.SequenceEqual((request.PathBase + request.Path).ToUriComponent());
+    }
+
+    /// <summary>
+    /// Extracts the path component of a raw request target without normalizing it. An origin-form target is
+    /// the path itself; an absolute-form target (RFC 9112 section 3.2.2) has its scheme and authority removed.
+    /// Any other shape yields a value that cannot match a request path.
+    /// </summary>
+    /// <param name="target">The raw request target.</param>
+    /// <returns>The original path component, or a non-matching marker.</returns>
+    static ReadOnlySpan<char> OriginalPath(string target)
+    {
+        var span = target.AsSpan();
+        var queryIndex = span.IndexOf('?');
+        if (queryIndex >= 0)
+        {
+            span = span[..queryIndex];
+        }
+
+        if (span.StartsWith("/"))
+        {
+            return span;
+        }
+
+        var schemeEnd = span.IndexOf("://", StringComparison.Ordinal);
+        if (schemeEnd <= 0 || !IsScheme(span[..schemeEnd]))
+        {
+            return "*";
+        }
+
+        var afterAuthority = span[(schemeEnd + 3)..];
+        var pathStart = afterAuthority.IndexOf('/');
+        return pathStart < 0 ? "/" : afterAuthority[pathStart..];
+    }
+
+    static bool IsScheme(ReadOnlySpan<char> scheme) =>
+        char.IsAsciiLetter(scheme[0]) && !scheme.ContainsAnyExcept(_schemeCharacters);
 
     static string[] Resolve(C.AuthProxy config) =>
         [.. config.Services.Values
             .SelectMany(For)
             .Distinct(StringComparer.OrdinalIgnoreCase)];
 
-    sealed record RouteDisposition(Endpoint? Endpoint, bool Anonymous, bool PassesCallerAuthorization);
+    sealed record RouteDisposition(Endpoint? Endpoint, bool Anonymous, bool PassesCallerAuthorization, RouteConfig? NonCanonicalRoute);
 }

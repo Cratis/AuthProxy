@@ -50,6 +50,12 @@ public class AuthProxy
     public Admission Admission { get; set; } = new();
 
     /// <summary>
+    /// Gets or sets whether to return 404 for a selected anonymous route when the request path is not canonical.
+    /// Defaults to <see langword="false"/>, which reports those requests instead of refusing them.
+    /// </summary>
+    public bool RequireCanonicalAnonymousPaths { get; set; }
+
+    /// <summary>
     /// Gets or sets the deployment-wide search-index exclusion configuration.
     /// </summary>
     public SearchIndexing SearchIndexing { get; set; } = new();

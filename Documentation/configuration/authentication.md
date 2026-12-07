@@ -971,12 +971,29 @@ For opted-in external issuers, [Identity token exchange](token-exchange.md) obta
 
 ### Validation
 
+The configuration key for an issuer's origin restriction follows the issuer list, for example
+`Cratis:AuthProxy:Services:reports:BearerRoutes:0:Issuers:0:RestrictKeyOrigin`. `TrustedKeyOrigin` is its sibling.
+
 A token is accepted only when all of these hold:
 
 - It is a signed JWT (JWS); encrypted tokens and `alg: none` are refused. The algorithm is `RS256` or `ES256`.
 - Its `iss` is exactly one of the route's issuers.
 - Its signature verifies against a key in the issuer's JWKS. The metadata document (RFC 8414, or OpenID Connect
-  discovery) must name exactly the configured issuer. Metadata and keys are cached and refreshed periodically,
+  discovery) must name exactly the configured issuer before AuthProxy reads the keys. The advertised `jwks_uri`
+  must be absolute and free of user information and fragment. Set `RestrictKeyOrigin` to `true` on each issuer
+  to accept keys only from the metadata address's origin (scheme, host and effective port) or that issuer's optional
+  `TrustedKeyOrigin`. `RestrictKeyOrigin` defaults to `false`: AuthProxy warns about a key origin outside that policy
+  but does not refuse it on origin grounds. Review these warnings, confirm each provider's published `jwks_uri`, and
+  enable the restriction. Set `TrustedKeyOrigin` only when a provider intentionally publishes keys on a different
+  origin, such as `https://keys.example.com` (scheme, host and optional port; no path, wildcard, query, fragment or
+  user information; plain HTTP only for a loopback development issuer). An invalid `TrustedKeyOrigin` makes the
+  route unusable. RSA keys need a modulus of at least 2048 bits. Before import, the decoded modulus and
+  exponent are limited to 1024 and 8 bytes respectively. An RSA certificate supplied in `x5c` must match the published
+  public key; its validity period is checked during token validation. `ES256` keys must use P-256. AuthProxy skips
+  invalid entries individually. If the key address is refused or no usable keys remain, AuthProxy logs a warning
+  and keeps the last trusted keys. Both reads require HTTPS except for supported loopback development issuers,
+  never follow redirects, and are limited
+  to 64 KiB and 10 seconds per response. Signing keys are cached and refreshed periodically,
   and a token naming an unknown key triggers a refresh at most every 30 seconds per issuer, so key rotation needs
   no restart. An allowed refresh completes before validation is retried in the same request. Known-key lookups
   use cached keys without waiting for retrieval; due automatic refreshes and their retries run in the background.
