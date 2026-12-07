@@ -1075,6 +1075,36 @@ forwarded on a bearer route, and neither is `Authorization` unless the route set
 Except for `X-Forwarded-Proto`, every other request header is passed through as for any proxied request;
 AuthProxy adds no `Service-ID`.
 
+### One token for every organization
+
+By default the tenant a bearer route forwards is the token's own tenant claim, so a token works in one organization. Set
+`Organizations` on the route to let one token work in every organization a person belongs to, with AuthProxy deciding
+which one a request is for, before the service sees it:
+
+```json
+{
+  "PathPrefix": "/mcp",
+  "Organizations": { "Endpoint": "/api/internal/organizations", "Header": "X-Organization", "CacheSeconds": 30 }
+}
+```
+
+For each request on the route AuthProxy:
+
+1. asks the service backend's `Endpoint` which organizations the token's person belongs to. The request carries the same
+   identity headers (and signature, when forwarded-identity signing is configured) as a forwarded request. The service answers
+   `{"default": "id", "organizations": [{"id": "...", "name": "..."}]}`, and `403`/`401` for a person it does not know;
+2. takes the organization the request names in `Header` (default `X-Organization`), else the person's `default`, else their only
+   organization;
+3. refuses with `403` (`not_a_member`) an organization the person is not a member of, `403` (`organization_required`) when several
+   remain and none is named, `403` (`no_organization`) for a person with none and `400` for two names, all with
+   `Cache-Control: no-store` and without forwarding;
+4. refuses with `503` (`organizations_unavailable`) when the service cannot answer. It never falls back to the token's own tenant;
+5. forwards the chosen organization as `Tenant-ID`.
+
+The token itself names only the product, so one sign-in serves every organization. The answer is cached per person for
+`CacheSeconds` (default 30, at most 300; 0 asks every time), so a removed membership takes effect within that time.
+The service should not take an organization from anywhere else: the header is AuthProxy's input, not the service's.
+
 ### HTTPS is required
 
 Requests matching a bearer route prefix require HTTPS before AuthProxy reads or evaluates a credential.

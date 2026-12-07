@@ -170,9 +170,28 @@ public class BearerRouteConfigurationValidator : IValidateOptions<C.AuthProxy>
         ValidateResourceMetadata(location, route, state);
         ValidateIntrospection(location, route, failures);
         TokenExchange.TokenExchangeConfigurationValidation.Validate(route, location.At, failures);
+        ValidateOrganizations(location, route, failures);
         ValidateClockSkew(location, route, failures);
         ValidateRequiredClaims(location, route, failures);
         ValidateClaimMappings(location, route, failures);
+    }
+
+    static void ValidateOrganizations(RouteLocation location, C.BearerRoute route, List<string> failures)
+    {
+        if (route.Organizations is not { } organizations) return;
+        var at = $"{location.At}:{nameof(C.BearerRoute.Organizations)}";
+        if (string.IsNullOrWhiteSpace(organizations.Endpoint) || !organizations.Endpoint.StartsWith('/') || organizations.Endpoint.StartsWith("//", StringComparison.Ordinal) || organizations.Endpoint.Contains("://", StringComparison.Ordinal))
+        {
+            failures.Add($"{at}:{nameof(C.BearerRouteOrganizations.Endpoint)} must be a path on the service's backend, starting with '/'.");
+        }
+        if (string.IsNullOrWhiteSpace(organizations.Header) || organizations.Header != organizations.Header.Trim() || organizations.Header.Any(_ => !char.IsAsciiLetterOrDigit(_) && _ != '-'))
+        {
+            failures.Add($"{at}:{nameof(C.BearerRouteOrganizations.Header)} must be a header name of letters, digits and hyphens.");
+        }
+        if (organizations.CacheSeconds is < 0 or > 300)
+        {
+            failures.Add($"{at}:{nameof(C.BearerRouteOrganizations.CacheSeconds)} must be between 0 and 300.");
+        }
     }
 
     static void ValidateBackend(RouteLocation location, C.Service service, List<string> failures)

@@ -70,7 +70,8 @@ public class BearerRouteMiddleware(
     ILogger<BearerRouteMiddleware> logger,
     Dpop.DpopEnforcement? dpop = null,
     TimeProvider? timeProvider = null,
-    TokenExchange.BearerTokenExchange? tokenExchange = null)
+    TokenExchange.BearerTokenExchange? tokenExchange = null,
+    Organizations.BearerOrganizations? organizations = null)
 {
     /// <inheritdoc cref="IMiddleware.InvokeAsync"/>
     public async Task InvokeAsync(HttpContext context)
@@ -237,7 +238,7 @@ public class BearerRouteMiddleware(
         }
 
         var identity = requiresGrant ? CreateOAuthIdentity(context, route, validation, activity) : BearerForwardedIdentity.From(validation, route);
-        await ForwardExternal(context, route, validation, identity);
+        await ForwardExternal(context, route, validation, await ChooseOrganization(context, route, identity));
     }
 
     async Task<BearerTokenValidation?> ValidatePresentation(HttpContext context, ResolvedBearerRoute route)
@@ -290,6 +291,31 @@ public class BearerRouteMiddleware(
         context.User = validation.Principal!;
         Dpop.DpopEnforcement.PrepareForward(context, validation);
         await forwarder.Forward(context, route, identity);
+    }
+
+    async Task<BearerForwardedIdentity?> ChooseOrganization(HttpContext context, ResolvedBearerRoute route, BearerForwardedIdentity? identity)
+    {
+        if (identity is null || route.Route.Organizations is null)
+        {
+            return identity;
+        }
+
+        var choice = organizations is null ? null : await organizations.Choose(context, route, identity);
+        context.Response.Headers.CacheControl = "no-store";
+        if (choice is null)
+        {
+            MachineResponse.Write(context, StatusCodes.Status503ServiceUnavailable, "organizations_unavailable");
+            return null;
+        }
+
+        if (!choice.Chosen)
+        {
+            MachineResponse.Write(context, choice.Refusal == Organizations.OrganizationChoice.Ambiguous ? StatusCodes.Status400BadRequest : StatusCodes.Status403Forbidden, choice.Refusal!);
+            return null;
+        }
+
+        context.Response.Headers.Remove("Cache-Control");
+        return identity with { TenantId = choice.Organization! };
     }
 
     BearerForwardedIdentity? CreateOAuthIdentity(HttpContext context, ResolvedBearerRoute route, BearerTokenValidation validation, IntrospectionResult activity)

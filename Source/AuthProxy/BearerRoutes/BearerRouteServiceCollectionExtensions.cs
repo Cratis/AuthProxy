@@ -64,6 +64,7 @@ public static class BearerRouteServiceCollectionExtensions
         builder.Services.AddSingleton<TokenExchange.ITokenExchangeClient, TokenExchange.IdentityTokenExchangeClient>();
         builder.Services.AddSingleton<TokenExchange.TokenExchangeCache>();
         builder.Services.AddSingleton<TokenExchange.BearerTokenExchange>();
+        builder.Services.AddSingleton<Organizations.BearerOrganizations>();
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.TryAddSingleton<Dpop.IDpopReplayStore, Dpop.RedisDpopReplayStore>();
         builder.Services.AddSingleton<Dpop.DpopEnforcement>();
