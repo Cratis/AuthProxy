@@ -46,6 +46,11 @@ public class BearerRoute
     /// </summary>
     public IList<BearerIssuer> Issuers { get; set; } = [];
 
+    /// <summary>
+    /// Gets or sets per-request organization selection. Absent keeps the token's own tenant claim as the tenant.
+    /// </summary>
+    public BearerRouteOrganizations? Organizations { get; set; }
+
     /// <summary>Gets or sets opt-in Identity exchange for external tokens. Absent disables exchange.</summary>
     public BearerTokenExchange? TokenExchange { get; set; }
 
