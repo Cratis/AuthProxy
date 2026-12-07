@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Security.Claims;
 using Cratis.AuthProxy.Authorization;
 using Cratis.AuthProxy.BearerRoutes.Introspection;
 using Cratis.AuthProxy.BearerRoutes.Organizations;

@@ -29,6 +29,7 @@ namespace Cratis.AuthProxy.BearerRoutes;
 /// <param name="dpop">The opt-in per-request proof enforcement service.</param>
 /// <param name="timeProvider">The clock for grant evidence expiration.</param>
 /// <param name="tokenExchange">The optional external-token exchange.</param>
+/// <param name="organizations">The optional per-request organization selection, used by routes that configure <c language="text">Organizations</c>.</param>
 /// <remarks>
 /// Placed after endpoint selection but ahead of static files, authentication and everything after them, so a
 /// request on a bearer route never reaches the cookie session, provider selection, tenant selection or reverse-proxy

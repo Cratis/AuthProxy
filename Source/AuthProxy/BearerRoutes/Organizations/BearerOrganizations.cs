@@ -3,7 +3,6 @@
 
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using Cratis.AuthProxy.ForwardedIdentity;
 using Cratis.AuthProxy.Identity;
 using Microsoft.Extensions.Caching.Memory;
@@ -50,6 +49,29 @@ public class BearerOrganizations(
     {
         var material = $"{route.ServiceName}\n{identity.Principal.IdentityProvider}\n{identity.Principal.UserId}\n{identity.TenantId}";
         return "bearer-organizations:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
+    }
+
+    static PersonOrganizations? Read(string body)
+    {
+        try
+        {
+            var answer = JsonSerializer.Deserialize<Answer>(body, _json);
+            if (answer?.Organizations is null)
+            {
+                return null;
+            }
+
+            var ids = answer.Organizations
+                .Select(_ => _.Id)
+                .Where(_ => Tenancy.TenantIdentifier.IsUsable(_))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            return new(answer.Default, ids);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     async Task<PersonOrganizations?> Membership(HttpContext context, ResolvedBearerRoute route, Configuration.BearerRouteOrganizations options, BearerForwardedIdentity identity)
@@ -107,29 +129,6 @@ public class BearerOrganizations(
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             logger.OrganizationsEndpointUnavailable(route.ServiceName, exception.GetType().Name);
-            return null;
-        }
-    }
-
-    static PersonOrganizations? Read(string body)
-    {
-        try
-        {
-            var answer = JsonSerializer.Deserialize<Answer>(body, _json);
-            if (answer?.Organizations is null)
-            {
-                return null;
-            }
-
-            var ids = answer.Organizations
-                .Select(_ => _.Id)
-                .Where(_ => Tenancy.TenantIdentifier.IsUsable(_))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            return new(answer.Default, ids);
-        }
-        catch (JsonException)
-        {
             return null;
         }
     }
