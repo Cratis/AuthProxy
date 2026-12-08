@@ -57,15 +57,6 @@ internal sealed class BearerIssuerDocuments(IHttpClientFactory httpClientFactory
         return [.. keys];
     }
 
-    void WarnAboutSigningKey(ResolvedBearerIssuer issuer, BearerIssuerMetadataCache cache, string? keyId, string reason)
-    {
-        var displayId = keyId is null ? null : new string(keyId.Take(128).Select(_ => char.IsControl(_) ? '?' : _).ToArray());
-        if (cache.ShouldWarnAboutSigningKey(displayId))
-        {
-            logger.SigningKeyAllowedWithoutStrongPolicy(issuer.Issuer, displayId, reason);
-        }
-    }
-
     static async Task<string> ReadDocument(HttpClient client, Uri address, CancellationToken cancellationToken)
     {
         using var response = await client.GetAsync(address, HttpCompletionOption.ResponseContentRead, cancellationToken);
@@ -104,6 +95,15 @@ internal sealed class BearerIssuerDocuments(IHttpClientFactory httpClientFactory
         root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     static bool IsRequestAddress(Uri address) => address.UserInfo.Length == 0 && address.Fragment.Length == 0;
+
+    void WarnAboutSigningKey(ResolvedBearerIssuer issuer, BearerIssuerMetadataCache cache, string? keyId, string reason)
+    {
+        var displayId = keyId is null ? null : new string(keyId.Take(128).Select(_ => char.IsControl(_) ? '?' : _).ToArray());
+        if (cache.ShouldWarnAboutSigningKey(displayId))
+        {
+            logger.SigningKeyAllowedWithoutStrongPolicy(issuer.Issuer, displayId, reason);
+        }
+    }
 
     bool PermitsKeyOrigin(Uri metadataAddress, Uri keyAddress, ResolvedBearerIssuer issuer, BearerIssuerMetadataCache cache)
     {
