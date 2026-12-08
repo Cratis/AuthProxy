@@ -43,6 +43,12 @@ public class BearerIssuer
     public bool RestrictKeyOrigin { get; set; }
 
     /// <summary>
+    /// Gets or sets whether to require stronger signing keys. Defaults to <see langword="false"/>,
+    /// which keeps compatible keys and warns when they would be refused.
+    /// </summary>
+    public bool RequireStrongKeys { get; set; }
+
+    /// <summary>
     /// Gets or sets an additional origin the issuer's signing keys may be read from. Leave unset to permit only the
     /// metadata origin when <see cref="RestrictKeyOrigin"/> is enabled.
     /// </summary>

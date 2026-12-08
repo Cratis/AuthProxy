@@ -31,7 +31,7 @@ public sealed class BearerIssuerMetadata(
     /// </summary>
     public static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(30);
 
-    readonly ConcurrentDictionary<(string Issuer, string Address, bool RequireHttps, bool RestrictKeyOrigin, string? TrustedKeyOrigin), BearerIssuerMetadataCache> _caches = new();
+    readonly ConcurrentDictionary<(string Issuer, string Address, bool RequireHttps, bool RestrictKeyOrigin, string? TrustedKeyOrigin, bool RequireStrongKeys), BearerIssuerMetadataCache> _caches = new();
     readonly BearerIssuerDocuments _documents = new(httpClientFactory, logger);
     readonly CancellationTokenSource _shutdown = new();
     readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
@@ -140,6 +140,6 @@ public sealed class BearerIssuerMetadata(
 
     BearerIssuerMetadataCache CacheFor(ResolvedBearerIssuer issuer) =>
         _caches.GetOrAdd(
-            (issuer.Issuer, issuer.MetadataAddress, issuer.RequireHttps, issuer.RestrictKeyOrigin, issuer.TrustedKeyOrigin),
+            (issuer.Issuer, issuer.MetadataAddress, issuer.RequireHttps, issuer.RestrictKeyOrigin, issuer.TrustedKeyOrigin, issuer.RequireStrongKeys),
             static _ => new BearerIssuerMetadataCache());
 }

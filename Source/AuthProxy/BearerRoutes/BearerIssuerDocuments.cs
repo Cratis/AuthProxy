@@ -44,7 +44,10 @@ internal sealed class BearerIssuerDocuments(IHttpClientFactory httpClientFactory
         }
 
         var json = await ReadDocument(client, keyAddress, cancellationToken);
-        var keys = BearerSigningKeyImport.Import(json);
+        var keys = BearerSigningKeyImport.Import(
+            json,
+            issuer.RequireStrongKeys,
+            !issuer.RequireStrongKeys && logger.IsEnabled(LogLevel.Warning) ? (keyId, reason) => WarnAboutSigningKey(issuer, cache, keyId, reason) : null);
         if (keys.Count == 0)
         {
             logger.IssuerKeySetEmpty(issuer.Issuer, issuer.MetadataAddress);
@@ -52,6 +55,15 @@ internal sealed class BearerIssuerDocuments(IHttpClientFactory httpClientFactory
         }
 
         return [.. keys];
+    }
+
+    void WarnAboutSigningKey(ResolvedBearerIssuer issuer, BearerIssuerMetadataCache cache, string? keyId, string reason)
+    {
+        var displayId = keyId is null ? null : new string(keyId.Take(128).Select(_ => char.IsControl(_) ? '?' : _).ToArray());
+        if (cache.ShouldWarnAboutSigningKey(displayId))
+        {
+            logger.SigningKeyAllowedWithoutStrongPolicy(issuer.Issuer, displayId, reason);
+        }
     }
 
     static async Task<string> ReadDocument(HttpClient client, Uri address, CancellationToken cancellationToken)
@@ -86,7 +98,7 @@ internal sealed class BearerIssuerDocuments(IHttpClientFactory httpClientFactory
 
     static bool IsPermittedTransport(Uri address, ResolvedBearerIssuer issuer) =>
         string.Equals(address.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal)
-        || (!issuer.RequireHttps && string.Equals(address.Scheme, Uri.UriSchemeHttp, StringComparison.Ordinal) && address.IsLoopback);
+        || (!issuer.RequireHttps && string.Equals(address.Scheme, Uri.UriSchemeHttp, StringComparison.Ordinal));
 
     static string? ReadString(JsonElement root, string name) =>
         root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
@@ -109,7 +121,14 @@ internal sealed class BearerIssuerDocuments(IHttpClientFactory httpClientFactory
 
         if (logger.IsEnabled(LogLevel.Warning) && cache.ShouldWarnAboutKeyOrigin(origin))
         {
-            logger.IssuerKeyOriginAllowedWithoutRestriction(issuer.Issuer, origin);
+            if (keyAddress.Scheme == Uri.UriSchemeHttp && !keyAddress.IsLoopback)
+            {
+                logger.NonLoopbackHttpSigningKeysAllowed(issuer.Issuer, origin);
+            }
+            else
+            {
+                logger.IssuerKeyOriginAllowedWithoutRestriction(issuer.Issuer, origin);
+            }
         }
 
         return true;

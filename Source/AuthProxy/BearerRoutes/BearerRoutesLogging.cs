@@ -17,6 +17,12 @@ internal static partial class BearerRoutesLogging
     [LoggerMessage(LogLevel.Warning, "Issuer '{Issuer}' advertises signing keys on origin '{KeyOrigin}', which is allowed because RestrictKeyOrigin is off. If this origin is expected, set TrustedKeyOrigin before enabling RestrictKeyOrigin.")]
     internal static partial void IssuerKeyOriginAllowedWithoutRestriction(this ILogger logger, string issuer, string keyOrigin);
 
+    [LoggerMessage(LogLevel.Warning, "Development issuer '{Issuer}' advertises signing keys over plain HTTP on non-loopback origin '{KeyOrigin}', which is allowed because RestrictKeyOrigin is off. Move the keys to HTTPS or the metadata origin before enabling RestrictKeyOrigin.")]
+    internal static partial void NonLoopbackHttpSigningKeysAllowed(this ILogger logger, string issuer, string keyOrigin);
+
+    [LoggerMessage(LogLevel.Warning, "Issuer '{Issuer}' signing key '{KeyId}' would be refused by RequireStrongKeys: {Reason}. It is retained because RequireStrongKeys is off.")]
+    internal static partial void SigningKeyAllowedWithoutStrongPolicy(this ILogger logger, string issuer, string? keyId, string reason);
+
     [LoggerMessage(LogLevel.Warning, "The signing-key document of issuer '{Issuer}' (metadata at '{MetadataAddress}') holds no usable signing keys. Previously trusted keys, if any, stay in use.")]
     internal static partial void IssuerKeySetEmpty(this ILogger logger, string issuer, string metadataAddress);
 

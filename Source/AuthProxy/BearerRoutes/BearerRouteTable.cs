@@ -197,6 +197,7 @@ public static class BearerRouteTable
             RequireHttps: !isLoopbackHttp)
         {
             RestrictKeyOrigin = issuer.RestrictKeyOrigin,
+            RequireStrongKeys = issuer.RequireStrongKeys,
             TrustedKeyOrigin = trustedKeyOrigin,
             Introspection = issuer.Introspection,
         };

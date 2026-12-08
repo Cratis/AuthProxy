@@ -20,8 +20,10 @@ internal static class BearerSigningKeyImport
     /// Imports the usable signing keys of a key set, skipping each entry that cannot be imported.
     /// </summary>
     /// <param name="json">The published key set as JSON.</param>
+    /// <param name="requireStrongKeys">Whether to refuse keys outside the stricter policy.</param>
+    /// <param name="warn">Reports compatible keys that the stricter policy would refuse.</param>
     /// <returns>The imported keys; empty when none is usable.</returns>
-    internal static IReadOnlyCollection<SecurityKey> Import(string json)
+    internal static IReadOnlyCollection<SecurityKey> Import(string json, bool requireStrongKeys, Action<string?, string>? warn)
     {
         using var document = JsonDocument.Parse(json);
         if (document.RootElement.ValueKind != JsonValueKind.Object)
@@ -29,65 +31,137 @@ internal static class BearerSigningKeyImport
             return [];
         }
 
-        if (!document.RootElement.TryGetProperty("keys", out var entries) || entries.ValueKind != JsonValueKind.Array)
-        {
-            return [];
-        }
-
         var keys = new List<SecurityKey>();
-        foreach (var entry in entries.EnumerateArray())
+        foreach (var property in document.RootElement.EnumerateObject())
         {
-            if (TryImport(entry) is { } key)
+            if (string.Equals(property.Name, "keys", StringComparison.OrdinalIgnoreCase) && property.Value.ValueKind == JsonValueKind.Array)
             {
-                keys.Add(key);
+                ImportEntries(keys, property.Value, requireStrongKeys, warn);
             }
         }
 
         return keys;
     }
 
-    static bool IsSigningKey(JsonWebKey jwk) => string.IsNullOrEmpty(jwk.Use) || jwk.Use == JsonWebKeyUseNames.Sig;
-
-    static SecurityKey? TryImport(JsonElement entry)
+    static void ImportEntries(List<SecurityKey> keys, JsonElement entries, bool requireStrongKeys, Action<string?, string>? warn)
     {
-        if (entry.ValueKind != JsonValueKind.Object)
+        foreach (var entry in entries.EnumerateArray())
+        {
+            if (TryRead(entry) is not { } jwk)
+            {
+                continue;
+            }
+
+            if (!requireStrongKeys)
+            {
+                AddCompatibleKeys(keys, jwk, warn);
+            }
+            else if (TryImportStrong(jwk, out _) is { } key)
+            {
+                keys.Add(key);
+            }
+        }
+    }
+
+    static JsonWebKey? TryRead(JsonElement entry)
+    {
+        try
+        {
+            return entry.ValueKind == JsonValueKind.Object ? JsonWebKey.Create(entry.GetRawText()) : null;
+        }
+        catch (Exception exception) when (IsInvalidKey(exception))
+        {
+            return null;
+        }
+    }
+
+    static void AddCompatibleKeys(List<SecurityKey> keys, JsonWebKey jwk, Action<string?, string>? warn)
+    {
+        var count = keys.Count;
+        var keySet = new JsonWebKeySet();
+        keySet.Keys.Add(jwk);
+        keys.AddRange(keySet.GetSigningKeys().Where(CanVerify));
+        if (warn is not null && keys.Count != count)
+        {
+            WarnIfRejected(jwk, warn);
+        }
+    }
+
+    static void WarnIfRejected(JsonWebKey jwk, Action<string?, string> warn)
+    {
+        switch (TryImportStrong(jwk, out var reason))
+        {
+            case null:
+                warn(jwk.Kid, reason);
+                break;
+            case ECDsaSecurityKey ec:
+                ec.ECDsa.Dispose();
+                break;
+            case X509SecurityKey x509:
+                x509.Certificate.Dispose();
+                break;
+        }
+    }
+
+    static bool CanVerify(SecurityKey key)
+    {
+        try
+        {
+            if (key is RsaSecurityKey rsa)
+            {
+                // IdentityModel's JWK conversion can return parameters that the signature provider cannot import.
+                using var imported = RSA.Create(rsa.Parameters);
+            }
+
+            return BearerRouteDefaults.AllowedAlgorithms.Any(algorithm => key.CryptoProviderFactory.IsSupportedAlgorithm(algorithm, key)
+                && key.KeySize >= AsymmetricSignatureProvider.DefaultMinimumAsymmetricKeySizeInBitsForVerifyingMap[algorithm]);
+        }
+        catch (Exception exception) when (IsInvalidKey(exception))
+        {
+            return false;
+        }
+    }
+
+    static bool IsInvalidKey(Exception exception) => exception is CryptographicException or FormatException or ArgumentException or JsonException;
+
+    static SecurityKey? TryImportStrong(JsonWebKey jwk, out string reason)
+    {
+        reason = "unsupported key type or declared algorithm";
+        if (!string.IsNullOrEmpty(jwk.Use) && jwk.Use != JsonWebKeyUseNames.Sig)
         {
             return null;
         }
 
         try
         {
-            var jwk = JsonWebKey.Create(entry.GetRawText());
-            if (!IsSigningKey(jwk))
-            {
-                return null;
-            }
-
             return (jwk.Kty, jwk.Alg) switch
             {
-                (JsonWebAlgorithmsKeyTypes.RSA, null or "" or SecurityAlgorithms.RsaSha256) => ImportRsa(jwk),
-                (JsonWebAlgorithmsKeyTypes.EllipticCurve, null or "" or SecurityAlgorithms.EcdsaSha256) => ImportEc(jwk),
+                (JsonWebAlgorithmsKeyTypes.RSA, null or "" or SecurityAlgorithms.RsaSha256) => ImportRsa(jwk, out reason),
+                (JsonWebAlgorithmsKeyTypes.EllipticCurve, null or "" or SecurityAlgorithms.EcdsaSha256) => ImportEc(jwk, out reason),
                 _ => null,
             };
         }
-        catch (Exception exception) when (exception is CryptographicException or FormatException or ArgumentException or JsonException)
+        catch (Exception exception) when (IsInvalidKey(exception))
         {
             return null;
         }
     }
 
-    static SecurityKey? ImportRsa(JsonWebKey jwk)
+    static SecurityKey? ImportRsa(JsonWebKey jwk, out string reason)
     {
+        reason = "invalid RSA public parameters";
         var modulus = Base64UrlEncoder.DecodeBytes(jwk.N);
         var exponent = Base64UrlEncoder.DecodeBytes(jwk.E);
         if (modulus.Length > MaximumModulusBytes || exponent.Length > MaximumExponentBytes)
         {
+            reason = "RSA parameters exceed the size limits";
             return null;
         }
 
         modulus = TrimLeadingZeros(modulus);
         if (BitLength(modulus) < MinimumRsaBits)
         {
+            reason = "RSA modulus is smaller than 2048 bits";
             return null;
         }
 
@@ -96,19 +170,23 @@ internal static class BearerSigningKeyImport
         rsa.ImportParameters(parameters);
         if (rsa.KeySize < MinimumRsaBits)
         {
+            reason = "RSA modulus is smaller than 2048 bits";
             return null;
         }
 
+        reason = "invalid or mismatched x5c certificate";
         return jwk.X5c.Count == 0 ? new RsaSecurityKey(parameters) { KeyId = jwk.Kid } : ImportCertificate(jwk, rsa);
     }
 
-    static ECDsaSecurityKey? ImportEc(JsonWebKey jwk)
+    static ECDsaSecurityKey? ImportEc(JsonWebKey jwk, out string reason)
     {
+        reason = "EC curve is not P-256";
         if (jwk.Crv != JsonWebKeyECTypes.P256)
         {
             return null;
         }
 
+        reason = "invalid EC public parameters";
         var parameters = new ECParameters
         {
             Curve = ECCurve.NamedCurves.nistP256,
@@ -118,7 +196,13 @@ internal static class BearerSigningKeyImport
         try
         {
             ecdsa = ECDsa.Create(parameters);
-            if (ecdsa.KeySize != 256 || !MatchesCertificate(jwk, ecdsa))
+            if (ecdsa.KeySize != 256)
+            {
+                return null;
+            }
+
+            reason = "invalid or mismatched x5c certificate";
+            if (!MatchesCertificate(jwk, ecdsa))
             {
                 return null;
             }

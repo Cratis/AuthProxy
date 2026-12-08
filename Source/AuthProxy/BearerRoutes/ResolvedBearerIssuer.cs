@@ -18,6 +18,11 @@ public sealed record ResolvedBearerIssuer(string Issuer, string MetadataAddress,
     public bool RestrictKeyOrigin { get; init; }
 
     /// <summary>
+    /// Gets whether to enforce the issuer's stronger signing-key policy rather than warn.
+    /// </summary>
+    public bool RequireStrongKeys { get; init; }
+
+    /// <summary>
     /// Gets the normalized extra origin the signing keys may be read from when the restriction is enforced,
     /// or <see langword="null"/> to permit only the metadata origin.
     /// </summary>

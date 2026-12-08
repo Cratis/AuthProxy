@@ -88,13 +88,11 @@ public class a_cached_issuer : Specification
 
             if (UnusableKeys)
             {
-                using var small = RSA.Create(1024);
-                var weak = small.ExportParameters(false);
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent(JsonSerializer.Serialize(new
                     {
-                        keys = new[] { new { kty = "RSA", use = "sig", kid = "weak", n = Base64UrlEncoder.Encode(weak.Modulus), e = Base64UrlEncoder.Encode(weak.Exponent) } },
+                        keys = new[] { new { kty = "RSA", use = "sig", kid = "unusable", n = "not-a-modulus!", e = _exponent } },
                     })),
                 };
             }

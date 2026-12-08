@@ -10,6 +10,9 @@ namespace Cratis.AuthProxy.BearerRoutes;
 /// </summary>
 internal sealed class BearerIssuerMetadataCache : IDisposable
 {
+    const int MaximumWarnedKeyIds = 256;
+
+    readonly HashSet<string?> _warnedKeyIds = new(StringComparer.Ordinal);
     IReadOnlyCollection<SecurityKey>? _signingKeys;
     string? _warnedKeyOrigin;
 
@@ -53,6 +56,13 @@ internal sealed class BearerIssuerMetadataCache : IDisposable
         BackgroundRefresh?.GetAwaiter().GetResult();
         Gate.Dispose();
     }
+
+    /// <summary>
+    /// Records a key warning without retaining an unbounded set of issuer-supplied IDs. Called under <see cref="Gate"/>.
+    /// </summary>
+    /// <param name="keyId">The display ID of the signing key.</param>
+    /// <returns>Whether to warn about the key.</returns>
+    internal bool ShouldWarnAboutSigningKey(string? keyId) => _warnedKeyIds.Count < MaximumWarnedKeyIds && _warnedKeyIds.Add(keyId);
 
     /// <summary>
     /// Records the most recently reported out-of-policy origin. Called only while holding <see cref="Gate"/>.

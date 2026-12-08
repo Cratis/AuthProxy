@@ -20,10 +20,14 @@ public class when_reading_issuer_documents : Specification
     static readonly ResolvedBearerIssuer _issuer = new(IssuerName, MetadataAddress, ["at+jwt"], true);
     static readonly string _validKeys = KeySet(2048, "current");
 
-    [Fact]
-    public async Task should_read_both_approved_documents_in_order()
+    [Theory]
+    [InlineData("keys")]
+    [InlineData("Keys")]
+    public async Task should_read_both_approved_documents_in_order(string keySetProperty)
     {
-        using var transport = new RecordingTransport(Document(IssuerName, "https://DISCOVERY.example.test:443/keys"));
+        using var transport = new RecordingTransport(
+            Document(IssuerName, "https://DISCOVERY.example.test:443/keys"),
+            $$"""{"{{keySetProperty}}":[{{KeyObject(2048, "current")}}]}""");
         using var metadata = CreateMetadata(transport);
 
         var keys = await metadata.GetSigningKeys(_issuer, TestContext.Current.CancellationToken);
@@ -228,7 +232,6 @@ public class when_reading_issuer_documents : Specification
     [Theory]
     [InlineData("https://discovery.example.test/metadata", true, null, "http://localhost/keys")]
     [InlineData("https://discovery.example.test/metadata", true, "http://keys.example.test", "http://keys.example.test/keys")]
-    [InlineData("https://discovery.example.test/metadata", false, "http://keys.example.test", "http://keys.example.test/keys")]
     [InlineData("https://discovery.example.test/metadata", true, "http://localhost", "http://localhost/keys")]
     [InlineData("http://localhost/metadata", true, null, "http://localhost/keys")]
     public async Task should_refuse_a_key_address_the_transport_policy_does_not_permit(string metadataAddress, bool requireHttps, string? trustedKeyOrigin, string keyAddress)
@@ -246,7 +249,7 @@ public class when_reading_issuer_documents : Specification
     [Theory]
     [InlineData("http://localhost/metadata", null, "http://localhost/keys")]
     [InlineData("https://discovery.example.test/metadata", "http://localhost:80", "http://localhost/keys")]
-    public async Task should_read_keys_over_plain_http_only_on_a_loopback_host_when_https_is_not_required(string metadataAddress, string? trustedKeyOrigin, string keyAddress)
+    public async Task should_read_keys_over_plain_http_on_a_loopback_host_when_https_is_not_required(string metadataAddress, string? trustedKeyOrigin, string keyAddress)
     {
         using var transport = new RecordingTransport(Document(IssuerName, keyAddress));
         using var metadata = CreateMetadata(transport);
@@ -258,16 +261,82 @@ public class when_reading_issuer_documents : Specification
     }
 
     [Theory]
-    [InlineData(1024, "RS256")]
-    [InlineData(2048, "RS512")]
-    public async Task should_refuse_a_key_set_without_a_usable_key(int bits, string algorithm)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task should_apply_the_configured_origin_policy_to_http_keys_of_a_development_issuer(bool restrictKeyOrigin)
     {
-        using var transport = new RecordingTransport(Document(IssuerName, KeyAddress), KeySet(bits, "weak", algorithm));
-        using var metadata = CreateMetadata(transport);
+        const string developmentIssuer = "http://localhost:8081/issuer";
+        const string discovery = "http://localhost:8081/metadata";
+        const string keyAddress = "http://keycloak:8080/keys";
+        var config = new Configuration.BearerIssuer { Issuer = developmentIssuer, MetadataAddress = discovery, RestrictKeyOrigin = restrictKeyOrigin };
+        Assert.True(BearerRouteTable.TryResolveIssuer(config, out var issuer));
+        var logger = new CapturingLogger();
+        using var transport = new RecordingTransport(Document(developmentIssuer, keyAddress));
+        using var metadata = CreateMetadata(transport, logger: logger);
 
-        var keys = await metadata.GetSigningKeys(_issuer, TestContext.Current.CancellationToken);
+        var keys = await metadata.GetSigningKeys(issuer, TestContext.Current.CancellationToken);
 
-        Assert.Null(keys);
+        if (restrictKeyOrigin)
+        {
+            Assert.Null(keys);
+            Assert.Equal(new Uri(discovery), Assert.Single(transport.Requests));
+        }
+        else
+        {
+            Assert.Equal("current", Assert.Single(keys!).KeyId);
+            Assert.Equal([new Uri(discovery), new Uri(keyAddress)], transport.Requests);
+            Assert.Equal(("NonLoopbackHttpSigningKeysAllowed", LogLevel.Warning), Assert.Single(logger.Entries));
+        }
+    }
+
+    [Theory]
+    [InlineData("short RSA")]
+    [InlineData("different alg")]
+    [InlineData("other EC curve")]
+    [InlineData("unparsable x5c")]
+    [InlineData("mismatched x5c")]
+    [InlineData("certificate only")]
+    public async Task should_keep_compatible_signing_keys_and_warn_until_strong_keys_are_required(string compatibilityCase)
+    {
+        const string keyId = "legacy";
+        using var rsa = RSA.Create(compatibilityCase == "short RSA" ? 1024 : 2048);
+        using var other = RSA.Create(2048);
+        using var ec = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        var keyObject = compatibilityCase switch
+        {
+            "different alg" => RsaObject(rsa, keyId, certificate: null, algorithm: "RS512"),
+            "other EC curve" => EcObject(ec, "P-384", keyId),
+            "unparsable x5c" => RsaObject(rsa, keyId, "not-a-certificate"),
+            "mismatched x5c" => RsaObject(rsa, keyId, Certificate(other)),
+            "certificate only" => JsonSerializer.Serialize(new { kty = "RSA", kid = keyId, x5c = new[] { Certificate(rsa) } }),
+            _ => RsaObject(rsa, keyId, certificate: null),
+        };
+        var logger = new CapturingLogger();
+        using var transport = new RecordingTransport(Document(IssuerName, KeyAddress), $$"""{"keys":[{{keyObject}}]}""");
+        using var metadata = CreateMetadata(transport, logger: logger);
+        var config = new Configuration.BearerIssuer { Issuer = IssuerName, MetadataAddress = MetadataAddress };
+        Assert.True(BearerRouteTable.TryResolveIssuer(config, out var issuer));
+
+        var compatible = await metadata.GetSigningKeys(issuer, TestContext.Current.CancellationToken);
+        var refreshed = await metadata.GetSigningKeys(issuer, TestContext.Current.CancellationToken, refresh: true);
+        var signer = compatibilityCase == "mismatched x5c" ? other : rsa;
+        var token = SignedToken(keyId, signer, compatibilityCase == "other EC curve" ? ec : null);
+        Assert.NotNull(compatible);
+        var legacyKeys = new JsonWebKeySet($$"""{"keys":[{{keyObject}}]}""").GetSigningKeys();
+        var legacyValidation = await Validate(token, legacyKeys);
+        Assert.True(legacyValidation.IsValid, legacyValidation.Exception?.ToString());
+        var validation = await Validate(token, compatible);
+        Assert.True(validation.IsValid, validation.Exception?.ToString());
+
+        Assert.NotNull(refreshed);
+        Assert.Equal(("SigningKeyAllowedWithoutStrongPolicy", LogLevel.Warning), Assert.Single(logger.Entries));
+
+        config.RequireStrongKeys = true;
+        Assert.True(BearerRouteTable.TryResolveIssuer(config, out var strictIssuer));
+        var strict = await metadata.GetSigningKeys(strictIssuer, TestContext.Current.CancellationToken);
+
+        Assert.Null(strict);
+        Assert.Equal(("IssuerKeySetEmpty", LogLevel.Warning), logger.Entries[^1]);
     }
 
     [Fact]
@@ -277,7 +346,7 @@ public class when_reading_issuer_documents : Specification
         using var transport = new RecordingTransport(Document(IssuerName, KeyAddress), mixed);
         using var metadata = CreateMetadata(transport);
 
-        var keys = await metadata.GetSigningKeys(_issuer, TestContext.Current.CancellationToken);
+        var keys = await metadata.GetSigningKeys(_issuer with { RequireStrongKeys = true }, TestContext.Current.CancellationToken);
 
         keys!.Single().KeyId.ShouldEqual("good");
     }
@@ -292,7 +361,7 @@ public class when_reading_issuer_documents : Specification
         using var weakMetadata = CreateMetadata(weak, logger: logger);
 
         await refusedMetadata.GetSigningKeys(_issuer with { RestrictKeyOrigin = true }, TestContext.Current.CancellationToken);
-        await weakMetadata.GetSigningKeys(_issuer, TestContext.Current.CancellationToken);
+        await weakMetadata.GetSigningKeys(_issuer with { RequireStrongKeys = true }, TestContext.Current.CancellationToken);
 
         Assert.Equal(
             [("IssuerKeyAddressRefused", LogLevel.Warning), ("IssuerKeySetEmpty", LogLevel.Warning)],
@@ -306,7 +375,7 @@ public class when_reading_issuer_documents : Specification
         var key = rsa.ExportParameters(false);
         var padded = Pad(key.Modulus!, 256);
 
-        var keys = await ReadKeys(RsaObject(padded, key.Exponent!, "padded"));
+        var keys = await ReadKeys(true, RsaObject(padded, key.Exponent!, "padded"));
 
         Assert.Null(keys);
     }
@@ -317,7 +386,7 @@ public class when_reading_issuer_documents : Specification
         using var published = RSA.Create(2048);
         using var other = RSA.Create(2048);
 
-        var keys = await ReadKeys(RsaObject(published, "mismatched", Certificate(other)));
+        var keys = await ReadKeys(true, RsaObject(published, "mismatched", Certificate(other)));
 
         Assert.Null(keys);
     }
@@ -327,7 +396,7 @@ public class when_reading_issuer_documents : Specification
     {
         using var rsa = RSA.Create(2048);
 
-        var keys = await ReadKeys(RsaObject(rsa, "matching", Certificate(rsa)));
+        var keys = await ReadKeys(true, RsaObject(rsa, "matching", Certificate(rsa)));
 
         Assert.IsType<X509SecurityKey>(keys!.Single()).KeyId.ShouldEqual("matching");
     }
@@ -336,7 +405,7 @@ public class when_reading_issuer_documents : Specification
     public async Task should_refuse_a_token_signed_with_an_expired_certificate_backed_key()
     {
         using var rsa = RSA.Create(2048);
-        var keys = await ReadKeys(RsaObject(rsa, "expired", Certificate(rsa, daysUntilExpiry: -1)));
+        var keys = await ReadKeys(true, RsaObject(rsa, "expired", Certificate(rsa, daysUntilExpiry: -1)));
         var handler = new JsonWebTokenHandler();
         var token = handler.CreateToken(new SecurityTokenDescriptor
         {
@@ -377,7 +446,7 @@ public class when_reading_issuer_documents : Specification
         var modulus = Pad(key.Modulus!, modulusBytes);
         var exponent = Pad(key.Exponent!, exponentBytes);
 
-        var keys = await ReadKeys(RsaObject(modulus, exponent, "oversize"), RsaObject(key.Modulus!, key.Exponent!, "good"));
+        var keys = await ReadKeys(true, RsaObject(modulus, exponent, "oversize"), RsaObject(key.Modulus!, key.Exponent!, "good"));
 
         keys!.Single().KeyId.ShouldEqual("good");
     }
@@ -395,7 +464,7 @@ public class when_reading_issuer_documents : Specification
     {
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 
-        var keys = await ReadKeys(EcObject(ecdsa, "P-256", "ec"));
+        var keys = await ReadKeys(true, EcObject(ecdsa, "P-256", "ec"));
 
         keys!.Single().KeyId.ShouldEqual("ec");
     }
@@ -405,7 +474,7 @@ public class when_reading_issuer_documents : Specification
     {
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP384);
 
-        var keys = await ReadKeys(EcObject(ecdsa, "P-384", "ec"));
+        var keys = await ReadKeys(true, EcObject(ecdsa, "P-384", "ec"));
 
         Assert.Null(keys);
     }
@@ -416,16 +485,39 @@ public class when_reading_issuer_documents : Specification
         var coordinate = Base64UrlEncoder.Encode(new byte[32]);
         var offCurve = $$"""{"kty":"EC","use":"sig","kid":"off","crv":"P-256","x":"{{coordinate}}","y":"{{coordinate}}"}""";
 
-        var keys = await ReadKeys(offCurve);
+        var keys = await ReadKeys(true, offCurve);
 
         Assert.Null(keys);
     }
 
-    static async Task<IReadOnlyCollection<SecurityKey>?> ReadKeys(params string[] keyObjects)
+    static string SignedToken(string keyId, RSA rsa, ECDsa? ec)
+    {
+        var header = Base64UrlEncoder.Encode(JsonSerializer.Serialize(new { alg = ec is null ? "RS256" : "ES256", kid = keyId }));
+        var payload = Base64UrlEncoder.Encode(JsonSerializer.Serialize(new { iss = IssuerName, aud = "api", exp = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds() }));
+        var input = $"{header}.{payload}";
+        var bytes = System.Text.Encoding.UTF8.GetBytes(input);
+        var signature = ec is null
+            ? rsa.SignData(bytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+            : ec.SignData(bytes, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        return $"{input}.{Base64UrlEncoder.Encode(signature)}";
+    }
+
+    static Task<TokenValidationResult> Validate(string token, IEnumerable<SecurityKey> keys) => new JsonWebTokenHandler().ValidateTokenAsync(token, new TokenValidationParameters
+    {
+        IssuerSigningKeys = keys,
+        ValidateIssuerSigningKey = true,
+        ValidIssuer = IssuerName,
+        ValidAudience = "api",
+        ValidAlgorithms = BearerRouteDefaults.AllowedAlgorithms,
+    });
+
+    static Task<IReadOnlyCollection<SecurityKey>?> ReadKeys(params string[] keyObjects) => ReadKeys(false, keyObjects);
+
+    static async Task<IReadOnlyCollection<SecurityKey>?> ReadKeys(bool requireStrongKeys, params string[] keyObjects)
     {
         using var transport = new RecordingTransport(Document(IssuerName, KeyAddress), $$"""{"keys":[{{string.Join(',', keyObjects)}}]}""");
         using var metadata = CreateMetadata(transport);
-        return await metadata.GetSigningKeys(_issuer, TestContext.Current.CancellationToken);
+        return await metadata.GetSigningKeys(_issuer with { RequireStrongKeys = requireStrongKeys }, TestContext.Current.CancellationToken);
     }
 
     static byte[] Pad(byte[] value, int size)
@@ -443,13 +535,13 @@ public class when_reading_issuer_documents : Specification
         return Convert.ToBase64String(certificate.RawData);
     }
 
-    static string RsaObject(RSA rsa, string keyId, string certificate)
+    static string RsaObject(RSA rsa, string keyId, string? certificate, string? algorithm = null)
     {
         var key = rsa.ExportParameters(false);
-        return RsaObject(key.Modulus!, key.Exponent!, keyId, certificate);
+        return RsaObject(key.Modulus!, key.Exponent!, keyId, certificate, algorithm);
     }
 
-    static string RsaObject(byte[] modulus, byte[] exponent, string keyId, string? certificate = null) =>
+    static string RsaObject(byte[] modulus, byte[] exponent, string keyId, string? certificate = null, string? algorithm = null) =>
         JsonSerializer.Serialize(new
         {
             kty = "RSA",
@@ -458,6 +550,7 @@ public class when_reading_issuer_documents : Specification
             n = Base64UrlEncoder.Encode(modulus),
             e = Base64UrlEncoder.Encode(exponent),
             x5c = certificate is null ? null : new[] { certificate },
+            alg = algorithm,
         });
 
     static string EcObject(ECDsa ecdsa, string curve, string keyId)
