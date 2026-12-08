@@ -37,6 +37,29 @@ public class BearerIssuer
     public string? MetadataAddress { get; set; }
 
     /// <summary>
+    /// Gets or sets whether signing keys must come from the metadata origin or <see cref="TrustedKeyOrigin"/>.
+    /// Defaults to <see langword="false"/>, which warns about other origins without refusing them.
+    /// </summary>
+    public bool RestrictKeyOrigin { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether to require stronger signing keys. Defaults to <see langword="false"/>,
+    /// which keeps compatible keys and warns when they would be refused.
+    /// </summary>
+    public bool RequireStrongKeys { get; set; }
+
+    /// <summary>
+    /// Gets or sets an additional origin the issuer's signing keys may be read from. Leave unset to permit only the
+    /// metadata origin when <see cref="RestrictKeyOrigin"/> is enabled.
+    /// </summary>
+    /// <remarks>
+    /// Only for a provider that publishes its keys from a different origin than its metadata. An absolute HTTPS origin
+    /// (scheme, host and optional port; no path, query, fragment or user information). Exactly that origin is accepted, with no
+    /// wildcards. Plain HTTP is accepted only for a loopback development issuer.
+    /// </remarks>
+    public string? TrustedKeyOrigin { get; set; }
+
+    /// <summary>
     /// Gets or sets the JWT <c language="text">typ</c> header values accepted from this issuer. Leave unset to accept the
     /// RFC 9068 access-token types in <see cref="DefaultTokenTypes"/> only, which keeps an ID token or any other
     /// JWT the issuer signs from being presented as an access token.

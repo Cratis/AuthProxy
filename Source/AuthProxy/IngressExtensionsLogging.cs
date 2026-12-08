@@ -14,6 +14,9 @@ internal static partial class IngressExtensionsLogging
     [LoggerMessage(LogLevel.Warning, "A Data Protection key ring is configured without CredentialBinding.Resource. Deployments sharing a key ring need Cratis:AuthProxy:CredentialBinding resource and environment settings to keep credentials within their intended deployment.")]
     internal static partial void SharedKeyRingWithoutCredentialBinding(this ILogger logger);
 
+    [LoggerMessage(LogLevel.Warning, "Anonymous route '{Route}' (prefix '{PathPrefix}') received a request without a verifiable canonical path. It was not refused by the anonymous path check because RequireCanonicalAnonymousPaths is off.")]
+    internal static partial void NonCanonicalAnonymousPathAllowed(this ILogger logger, string route, string? pathPrefix);
+
     [LoggerMessage(LogLevel.Warning, "{Warning}")]
     internal static partial void SessionConfigurationWarning(this ILogger logger, string warning);
 }

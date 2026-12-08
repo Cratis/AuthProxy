@@ -165,7 +165,7 @@ public class MicroserviceReverseProxyConfigProvider : IProxyConfigProvider, IDis
         {
             var key = ServiceKey.From(name);
 
-            ReportRefusedAnonymousPaths(key, ms, logger);
+            ReportAnonymousPathDeclarations(key, ms, logger);
             ForwardingPathDeclarations.Warn(name, ms, logger);
             routes.AddRange(AnonymousRoutes(name, ms, claimedAnonymousPaths, logger));
             routes.AddRange(PathPrefixRoutes(name, ms));
@@ -239,7 +239,7 @@ public class MicroserviceReverseProxyConfigProvider : IProxyConfigProvider, IDis
     }
 
     /// <summary>
-    /// Reports every declared anonymous path that was refused, and why.
+    /// Reports refused or non-canonical anonymous path declarations.
     /// </summary>
     /// <param name="microserviceKey">The lower-cased service key.</param>
     /// <param name="service">The service configuration.</param>
@@ -250,11 +250,18 @@ public class MicroserviceReverseProxyConfigProvider : IProxyConfigProvider, IDis
     /// encoded character, gets a service that behaves exactly as if they had never declared it. Startup is
     /// the only place the two can be compared, so the refusal is named here.
     /// </remarks>
-    static void ReportRefusedAnonymousPaths(ServiceKey microserviceKey, C.Service service, ILogger logger)
+    static void ReportAnonymousPathDeclarations(ServiceKey microserviceKey, C.Service service, ILogger logger)
     {
-        foreach (var refused in AnonymousPaths.Evaluate(service).Where(_ => !_.IsUsable))
+        foreach (var entry in AnonymousPaths.Evaluate(service))
         {
-            logger.AnonymousPathRefused(refused.DeclaredForDisplay, microserviceKey, refused.Rejection);
+            if (!entry.IsUsable)
+            {
+                logger.AnonymousPathRefused(entry.DeclaredForDisplay, microserviceKey, entry.Rejection);
+            }
+            else if (!ForwardingPathPolicy.IsUnambiguous(entry.Prefix))
+            {
+                logger.NonCanonicalAnonymousPathDeclared(entry.DeclaredForDisplay, microserviceKey);
+            }
         }
     }
 
@@ -342,7 +349,7 @@ public class MicroserviceReverseProxyConfigProvider : IProxyConfigProvider, IDis
                 AuthorizationPolicy = AnonymousAuthorizationPolicy,
                 Match = new RouteMatch { Path = $"{path}/{{**catch-all}}" },
                 Order = 0,
-                Metadata = RouteMetadata(serviceName, stripPrefix, passing.Contains(path)),
+                Metadata = AnonymousRouteMetadata(serviceName, path, stripPrefix, passing.Contains(path)),
             };
 
             index++;
@@ -763,9 +770,10 @@ public class MicroserviceReverseProxyConfigProvider : IProxyConfigProvider, IDis
         return metadata;
     }
 
-    static Dictionary<string, string> RouteMetadata(string serviceName, string? stripPrefix, bool passCallerAuthorization)
+    static Dictionary<string, string> AnonymousRouteMetadata(string serviceName, PathString path, string? stripPrefix, bool passCallerAuthorization)
     {
         var metadata = ServiceMetadata(serviceName, stripPrefix);
+        metadata[AnonymousPaths.PathPrefixMetadataKey] = path.Value!;
         if (passCallerAuthorization)
         {
             metadata[AnonymousPaths.PassCallerAuthorizationMetadataKey] = bool.TrueString;
