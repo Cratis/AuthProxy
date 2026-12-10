@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Microsoft.Extensions.Options;
+using Microsoft.Net.Http.Headers;
 using C = Cratis.AuthProxy.Configuration;
 
 namespace Cratis.AuthProxy.ErrorPages;
@@ -21,19 +22,29 @@ namespace Cratis.AuthProxy.ErrorPages;
 /// <param name="config">The auth proxy configuration monitor.</param>
 public class ErrorPageProvider(IWebHostEnvironment environment, IOptionsMonitor<C.AuthProxy> config) : IErrorPageProvider
 {
+    readonly PageTranslations _translations = new(config.CurrentValue.PagesPath, Path.Combine(environment.ContentRootPath ?? string.Empty, "Pages"));
+
     /// <inheritdoc/>
     public async Task WriteErrorPageAsync(HttpContext context, string pageName, int statusCode, IReadOnlyDictionary<string, string>? substitutions = null)
     {
         context.Response.StatusCode = statusCode;
         context.Response.ContentType = "text/html; charset=utf-8";
 
-        var pagePath = ResolvePage(pageName);
+        var configuredPath = config.CurrentValue.PagesPath;
+        var (translatedPath, language) = Negotiate(context, pageName, configuredPath);
+        var pagePath = translatedPath ?? ResolvePage(pageName, configuredPath);
         if (pagePath is not null)
         {
             var html = await File.ReadAllTextAsync(pagePath);
             foreach (var (token, value) in substitutions ?? new Dictionary<string, string>())
             {
                 html = html.Replace(token, value, StringComparison.Ordinal);
+            }
+
+            if (language is not null)
+            {
+                context.Response.Headers.ContentLanguage = language;
+                html = PageHtmlLanguage.Set(html, language);
             }
 
             await context.Response.WriteAsync(InjectBaseHref(html, WellKnownPaths.Pages + "/"));
@@ -69,9 +80,23 @@ public class ErrorPageProvider(IWebHostEnvironment environment, IOptionsMonitor<
         return tag + html;
     }
 
-    string? ResolvePage(string pageName)
+    (string? Path, string? Language) Negotiate(HttpContext context, string pageName, string? configuredPath)
     {
-        var configuredPath = config.CurrentValue.PagesPath;
+        if (_translations.ForPage(pageName, configuredPath) is not { } translations)
+        {
+            return default;
+        }
+
+        // A cache must also vary the default response when another request could receive a translation.
+        context.Response.Headers.AppendCommaSeparatedValues(HeaderNames.Vary, HeaderNames.AcceptLanguage);
+        var language = AcceptLanguage.Negotiate(context.Request.Headers.AcceptLanguage, translations.Keys);
+        return language is not null && translations.TryGetValue(language, out var path) && File.Exists(path)
+            ? (path, language)
+            : default;
+    }
+
+    string? ResolvePage(string pageName, string? configuredPath)
+    {
         if (!string.IsNullOrWhiteSpace(configuredPath))
         {
             var configuredPage = Path.Combine(configuredPath, pageName);

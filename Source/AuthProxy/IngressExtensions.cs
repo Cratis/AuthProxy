@@ -147,6 +147,9 @@ public static class IngressExtensions
     {
         app.UseDeniedPathPrefixes();
         app.LogStartupWarnings();
+
+        // Discover available page translations before any request headers reach the page provider.
+        _ = app.Services.GetRequiredService<IErrorPageProvider>();
         app.UseRequestBoundary();
         app.UseStaticContent();
         app.UseCallerAuthentication();
