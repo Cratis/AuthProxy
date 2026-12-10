@@ -65,9 +65,10 @@ public class when_a_link_challenge_fails : given.a_remote_authentication_failure
         var config = Substitute.For<IOptionsMonitor<C.AuthProxy>>();
         config.CurrentValue.Returns(new C.AuthProxy());
 
+        var errorPages = new ErrorPageProvider(environment, config);
         var serviceProvider = Substitute.For<IServiceProvider>();
         serviceProvider.GetService(typeof(ILoggerFactory)).Returns(loggerFactory);
-        serviceProvider.GetService(typeof(IErrorPageProvider)).Returns(new ErrorPageProvider(environment, config));
+        serviceProvider.GetService(typeof(IErrorPageProvider)).Returns(errorPages);
         serviceProvider.GetService(typeof(IOptionsMonitor<C.AuthProxy>)).Returns(config);
         return serviceProvider;
     }

@@ -104,6 +104,19 @@ services:
       Cratis__AuthProxy__PagesPath: /mnt/pages
 ```
 
+### Translated pages
+
+Add a file named `<page>.<language-tag>.html` to your pages directory. For example, add
+`not-authorized.nb.html` for Norwegian Bokmål. Keep the untagged `not-authorized.html` as your default, or
+leave it out to use the built-in default. Translated pages use the same assets and substitution tokens as
+untagged pages.
+
+AuthProxy discovers translations at startup, so restart it after adding or renaming files. It matches the
+browser's `Accept-Language` against the available tags, respecting quality weights, parent tags (for
+example, `nb-NO` can match `nb`), and the `no` alias for `nb`. If no translation matches, AuthProxy serves
+the default page. For a selected translation it sets the HTML `lang` attribute and `Content-Language`.
+Pages with translations also send `Vary: Accept-Language` so caches keep the language variants separate.
+
 ### Page assets
 
 Pages can reference stylesheets, images, and other assets.  
