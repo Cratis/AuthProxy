@@ -92,29 +92,30 @@ public class IdentityEndpointCaller(IHttpClientFactory httpClientFactory, ILogge
     /// <summary>
     /// Reads one boolean verdict property, ignoring the casing a service happens to serialize with.
     /// </summary>
-    /// <param name="parsed">The parsed response body.</param>
+    /// <param name="root">The parsed response object, which exposes every occurrence of a property.</param>
     /// <param name="name">The property name to read.</param>
     /// <returns>The verdict, or <see langword="null"/> when the body states none.</returns>
+    /// <exception cref="InvalidOperationException">The verdict property appears more than once.</exception>
     /// <remarks>
     /// Only a JSON boolean counts. A string, a number or a missing property all mean the service stated no
     /// verdict — inferring one from a quoted affirmative would be guessing at an authorization decision.
     /// </remarks>
-    static bool? ReadVerdict(JsonObject parsed, string name) =>
-        parsed.FirstOrDefault(property => string.Equals(property.Key, name, StringComparison.OrdinalIgnoreCase)).Value
-            is JsonValue value && value.TryGetValue<bool>(out var verdict)
-            ? verdict
-            : null;
+    static bool? ReadVerdict(JsonElement root, string name) =>
+        root.EnumerateObject().SingleOrDefault(property => string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase)).Value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => null
+        };
 
-    static IdentityVerificationOutcome CreateOutcome(JsonObject parsed)
+    static IdentityVerificationOutcome CreateOutcome(JsonObject parsed, (bool? Authorized, bool? Authenticated) verdicts)
     {
         // Preserved exactly as released: a service may answer the full identity envelope, or the bare
         // details object. Anything that is not an envelope is details, and details alone say nothing about
         // whether the caller may be here.
         var details = parsed["details"]?.AsObject() ?? parsed;
-        var authorized = ReadVerdict(parsed, "isAuthorized");
-        var authenticated = ReadVerdict(parsed, "isAuthenticated");
 
-        return (authorized, authenticated) switch
+        return verdicts switch
         {
             (false, _) => IdentityVerificationOutcome.Denied(IdentityVerificationReason.NotAuthorized, details),
             (true, false) => IdentityVerificationOutcome.Indeterminate(IdentityVerificationReason.ConflictingVerdict, details),
@@ -186,9 +187,14 @@ public class IdentityEndpointCaller(IHttpClientFactory httpClientFactory, ILogge
     IdentityVerificationOutcome ReadOutcome(string body, string serviceName, bool denialWillBeLogged)
     {
         JsonObject parsed;
+        (bool? Authorized, bool? Authenticated) verdicts;
         try
         {
-            parsed = JsonNode.Parse(body)?.AsObject() ?? new JsonObject();
+            var root = JsonElement.Parse(body);
+            parsed = JsonObject.Create(root) ?? new JsonObject();
+            verdicts = root.ValueKind == JsonValueKind.Null
+                ? default
+                : (ReadVerdict(root, "isAuthorized"), ReadVerdict(root, "isAuthenticated"));
         }
         catch (Exception ex)
         {
@@ -196,6 +202,6 @@ public class IdentityEndpointCaller(IHttpClientFactory httpClientFactory, ILogge
             return IdentityVerificationOutcome.Indeterminate(IdentityVerificationReason.UnreadableResponse);
         }
 
-        return CreateOutcome(parsed);
+        return CreateOutcome(parsed, verdicts);
     }
 }
