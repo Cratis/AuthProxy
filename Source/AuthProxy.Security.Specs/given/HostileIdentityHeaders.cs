@@ -38,6 +38,8 @@ public static class HostileIdentityHeaders
         (Headers.TenantId, Marker), (Headers.LegacyTenantId, Marker),
         (Headers.TokenClientId, Marker), (Headers.TokenScope, Marker),
         ("x-cratis-on-behalf", Marker), ("x-cratis-on-behalf-actor", Marker), ("x-cratis-on-behalf-assertion", Marker),
+        (Headers.Rehearsal, Marker), (Headers.Branch, Marker),
+        (Headers.AvailabilityOverrides, Marker), (Headers.AvailabilityOverridePermission, Marker),
         (Headers.ForwardedIdentitySignature, $"v1.active-1.0.{Marker}.{Marker}")
     }.Concat(_neverWritten.Select(name => (name, Marker))).ToArray();
 
