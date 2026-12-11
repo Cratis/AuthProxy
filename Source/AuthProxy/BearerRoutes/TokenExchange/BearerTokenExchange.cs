@@ -67,12 +67,17 @@ public sealed class BearerTokenExchange(ITokenExchangeClient client, TokenExchan
         return Forbidden(context);
     }
 
-    /// <summary>Evicts a result refused by any subsequent JWT, activity or authorization check.</summary>
+    /// <summary>Evicts the exchanged result for this request.</summary>
     /// <param name="context">The request.</param>
     public void Evict(HttpContext context)
     {
         if (context.Items[_attemptKey] is Attempt attempt) cache.Evict(attempt.Key);
     }
+
+    /// <summary>Checks whether this request's credential was replaced by an exchange result.</summary>
+    /// <param name="context">The request.</param>
+    /// <returns>Whether the credential was exchanged.</returns>
+    internal static bool WasExchanged(HttpContext context) => context.Items[_attemptKey] is Attempt;
 
     /// <summary>Normalizes failed validation of an exchanged token to an invalid-token refusal.</summary>
     /// <param name="context">The request.</param>
