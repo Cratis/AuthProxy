@@ -31,5 +31,8 @@ internal enum ForwardedIdentityRefusal
     TooManyHeaders = 7,
 
     /// <summary>The canonical byte limit was exceeded.</summary>
-    CanonicalTooLarge = 8
+    CanonicalTooLarge = 8,
+
+    /// <summary>A rehearsal header carries a value AuthProxy would never write, or the overrides lack their permission.</summary>
+    InvalidRehearsal = 9
 }

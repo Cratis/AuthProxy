@@ -44,12 +44,12 @@ public sealed class ForwardedIdentitySigner(IOptionsMonitor<C.AuthProxy> config,
         {
             var timestamp = time.GetUtcNow().ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
             var nonce = ForwardedIdentityEnvelope.NewNonce();
-            if (!ForwardedIdentityCanonicalInput.TryCreate(request, key!.Audience, key.KeyId, timestamp, nonce, out var canonical, out var refusal))
+            if (!ForwardedIdentityCanonicalInput.TryCreate(request, key!.Audience, key.KeyId, timestamp, nonce, out var canonical, out var version, out var refusal))
             {
                 logger.SigningRefused(target.Flow, target.ServiceName, key.KeyId, refusal);
                 return ForwardedIdentitySigningOutcome.Refused;
             }
-            request.Headers.TryAddWithoutValidation(Headers.ForwardedIdentitySignature, ForwardedIdentityEnvelope.Format(key.KeyId, timestamp, nonce, ForwardedIdentityEnvelope.Mac(key.Secret.Span, canonical)));
+            request.Headers.TryAddWithoutValidation(Headers.ForwardedIdentitySignature, ForwardedIdentityEnvelope.Format(version, key.KeyId, timestamp, nonce, ForwardedIdentityEnvelope.Mac(key.Secret.Span, canonical)));
             logger.Signed(target.Flow, target.ServiceName, key.KeyId);
             return ForwardedIdentitySigningOutcome.SignatureCreated;
         }

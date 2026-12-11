@@ -3,12 +3,30 @@
 
 using System.Globalization;
 using System.Text;
+using Cratis.AuthProxy.Rehearsals;
 
 namespace Cratis.AuthProxy.ForwardedIdentity;
 
-/// <summary>Creates the bounded, length-framed Arc v1 canonical input from a final outbound message.</summary>
+/// <summary>Creates the bounded, length-framed Arc v1 or v3 canonical input from a final outbound message.</summary>
+/// <remarks>
+/// v3 is v1 with a different domain line (<c language="text">Cratis.AuthProxy.ForwardedIdentity.v3</c>) and three more
+/// covered headers: <c language="text">x-cratis-rehearsal</c>, <c language="text">x-cratis-availability-overrides</c> and
+/// <c language="text">x-cratis-availability-override-permission</c>, framed and ordered exactly like the others. A request
+/// carrying any of them is signed v3; a request carrying none is signed v1, byte for byte as before.
+/// </remarks>
 internal static class ForwardedIdentityCanonicalInput
 {
+    /// <summary>The proof version covering the identity headers only.</summary>
+    internal const string Version1 = "v1";
+
+    /// <summary>The proof version that also covers the rehearsal and availability override headers.</summary>
+    internal const string Version3 = "v3";
+
+    /// <summary>Determines whether a header is one only the v3 proof covers.</summary>
+    /// <param name="name">The header name.</param>
+    /// <returns>Whether the header is a rehearsal header.</returns>
+    internal static bool IsRehearsalHeader(string name) => RehearsalHeaders.Names.Contains(name, StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Determines whether a header name belongs to the Arc v1 signed set.</summary>
     /// <param name="name">The header name.</param>
     /// <returns>Whether the header is covered.</returns>
@@ -38,9 +56,23 @@ internal static class ForwardedIdentityCanonicalInput
     /// <param name="canonical">The framed canonical UTF-8 bytes.</param>
     /// <param name="refusal">A bounded refusal reason.</param>
     /// <returns>Whether canonicalization succeeded.</returns>
-    internal static bool TryCreate(HttpRequestMessage request, string audience, string keyId, string timestamp, string nonce, out byte[] canonical, out ForwardedIdentityRefusal refusal)
+    internal static bool TryCreate(HttpRequestMessage request, string audience, string keyId, string timestamp, string nonce, out byte[] canonical, out ForwardedIdentityRefusal refusal) =>
+        TryCreate(request, audience, keyId, timestamp, nonce, out canonical, out _, out refusal);
+
+    /// <summary>Captures and canonicalizes the final outbound message under the version its headers require.</summary>
+    /// <param name="request">The final request.</param>
+    /// <param name="audience">The configured audience.</param>
+    /// <param name="keyId">The key identifier.</param>
+    /// <param name="timestamp">The Unix-seconds timestamp.</param>
+    /// <param name="nonce">The base64url nonce.</param>
+    /// <param name="canonical">The framed canonical UTF-8 bytes.</param>
+    /// <param name="version">The proof version the input was built for, <see cref="Version1"/> or <see cref="Version3"/>.</param>
+    /// <param name="refusal">A bounded refusal reason.</param>
+    /// <returns>Whether canonicalization succeeded.</returns>
+    internal static bool TryCreate(HttpRequestMessage request, string audience, string keyId, string timestamp, string nonce, out byte[] canonical, out string version, out ForwardedIdentityRefusal refusal)
     {
         canonical = [];
+        version = Version1;
         refusal = ForwardedIdentityRefusal.None;
         var method = request.Method.Method;
         if (string.IsNullOrEmpty(method) || method.Any(character => !IsToken(character) || char.IsLower(character)))
@@ -60,9 +92,16 @@ internal static class ForwardedIdentityCanonicalInput
             return false;
         }
         if (!TryHeaders(request, out var headers, out refusal)) return false;
+        if (!HasValidRehearsal(headers))
+        {
+            refusal = ForwardedIdentityRefusal.InvalidRehearsal;
+            return false;
+        }
 
-        var input = new StringBuilder("Cratis.AuthProxy.ForwardedIdentity.v1\n");
-        var byteCount = Encoding.UTF8.GetByteCount("Cratis.AuthProxy.ForwardedIdentity.v1\n");
+        version = headers.Keys.Any(IsRehearsalHeader) ? Version3 : Version1;
+        var domain = $"Cratis.AuthProxy.ForwardedIdentity.{version}\n";
+        var input = new StringBuilder(domain);
+        var byteCount = Encoding.UTF8.GetByteCount(domain);
         foreach (var value in new[] { audience, keyId, timestamp, nonce, method, path, headers.Count.ToString(CultureInfo.InvariantCulture) })
         {
             byteCount += Frame(input, value);
@@ -102,7 +141,7 @@ internal static class ForwardedIdentityCanonicalInput
     {
         headers = new(StringComparer.Ordinal);
         refusal = ForwardedIdentityRefusal.None;
-        foreach (var header in HeadersOf(request).Where(header => IsCovered(header.Key)))
+        foreach (var header in HeadersOf(request).Where(header => IsCovered(header.Key) || IsRehearsalHeader(header.Key)))
         {
             var name = header.Key.ToLowerInvariant();
             var values = header.Value.ToArray();
@@ -133,6 +172,15 @@ internal static class ForwardedIdentityCanonicalInput
             }
         }
         return true;
+    }
+
+    static bool HasValidRehearsal(Dictionary<string, string> headers)
+    {
+        if (headers.TryGetValue(Headers.Rehearsal, out var rehearsal) && !RehearsalName.IsValid(rehearsal)) return false;
+        var hasOverrides = headers.TryGetValue(Headers.AvailabilityOverrides, out var overrides);
+        var hasPermission = headers.TryGetValue(Headers.AvailabilityOverridePermission, out var permission);
+        if (hasOverrides != hasPermission) return false;
+        return !hasOverrides || (AvailabilityOverridesValue.IsWellFormed(overrides) && OverridePermissions.FromWireValue(permission) != OverridePermission.None);
     }
 
     static IEnumerable<KeyValuePair<string, IEnumerable<string>>> HeadersOf(HttpRequestMessage request)
