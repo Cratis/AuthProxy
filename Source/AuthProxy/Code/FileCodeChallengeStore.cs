@@ -28,8 +28,24 @@ public sealed class FileCodeChallengeStore(string path, TimeProvider timeProvide
     static readonly TimeSpan _sweepInterval = TimeSpan.FromMinutes(1);
     static readonly TimeSpan _retention = TimeSpan.FromHours(2);
 
+    /// <summary>
+    /// Without a configured upper bound, no timestamped counter can be safely swept.
+    /// </summary>
+    readonly TimeSpan _counterRetention = TimeSpan.MaxValue;
     readonly Lock _sweepLock = new();
     DateTimeOffset _lastSweep = DateTimeOffset.MinValue;
+
+    /// <summary>
+    /// Initializes a store that can sweep counters after the longest configured throttle window.
+    /// </summary>
+    /// <param name="path">The directory holding the state.</param>
+    /// <param name="timeProvider">The clock.</param>
+    /// <param name="maximumThrottleWindow">The longest window used by callers sharing the directory.</param>
+    internal FileCodeChallengeStore(string path, TimeProvider timeProvider, TimeSpan maximumThrottleWindow)
+        : this(path, timeProvider)
+    {
+        _counterRetention = maximumThrottleWindow > _retention ? maximumThrottleWindow : _retention;
+    }
 
     /// <inheritdoc/>
     public async Task Create(CodeChallenge challenge)
@@ -81,13 +97,14 @@ public sealed class FileCodeChallengeStore(string path, TimeProvider timeProvide
     public async Task<bool> TryCount(string key, int limit, TimeSpan window)
     {
         Directory.CreateDirectory(path);
-        var now = timeProvider.GetUtcNow();
         var file = CounterPath(key);
         await using var lease = await OpenExclusive(LockPath(file)) ?? throw new IOException("The request counter could not be locked.");
 
         var stamps = await ReadState<List<DateTimeOffset>>(file, whenMissing: []);
+        var now = timeProvider.GetUtcNow();
         if (stamps is null)
         {
+            await WriteState(file, lease.Name, Enumerable.Repeat(now, Math.Max(0, limit)));
             return false;
         }
 
@@ -173,7 +190,10 @@ public sealed class FileCodeChallengeStore(string path, TimeProvider timeProvide
         return null;
     }
 
-    static async Task SweepFile(string file, DateTimeOffset now)
+    static bool IsPastRetention(string file, DateTimeOffset now) =>
+        now - new DateTimeOffset(File.GetLastWriteTimeUtc(file)) > _retention;
+
+    async Task SweepFile(string file, DateTimeOffset now)
     {
         await using var lease = OpenLock(LockPath(file));
         if (!IsPastRetention(file, now))
@@ -181,9 +201,8 @@ public sealed class FileCodeChallengeStore(string path, TimeProvider timeProvide
             return;
         }
 
-        // Removing an unreadable counter would let the next request count against an empty window.
         if (Path.GetFileName(file).StartsWith("counter-", StringComparison.Ordinal)
-            && await ReadState<List<DateTimeOffset>>(file) is null)
+            && !await CanSweepCounter(file, now))
         {
             return;
         }
@@ -191,8 +210,12 @@ public sealed class FileCodeChallengeStore(string path, TimeProvider timeProvide
         File.Delete(file);
     }
 
-    static bool IsPastRetention(string file, DateTimeOffset now) =>
-        now - new DateTimeOffset(File.GetLastWriteTimeUtc(file)) > _retention;
+    async Task<bool> CanSweepCounter(string file, DateTimeOffset now)
+    {
+        // TryCount knows the limit and window and can repair unreadable state without reopening the quota.
+        var stamps = await ReadState<List<DateTimeOffset>>(file);
+        return stamps?.TrueForAll(stamp => now - stamp > _counterRetention) is true;
+    }
 
     bool CanVerify(CodeChallenge challenge, string scheme, int maxAttempts) =>
         !challenge.Consumed

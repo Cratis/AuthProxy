@@ -94,7 +94,7 @@ public static class AuthenticationServiceCollectionExtensions
         RegisterOidcProviders(authBuilder, authConfig.OidcProviders);
         RegisterOAuthProviders(authBuilder, authConfig.OAuthProviders);
 
-        RegisterIngressAuthenticationServices(builder.Services);
+        RegisterIngressAuthenticationServices(builder.Services, authConfig.OidcProviders);
 
         if (jwtSection.Exists())
         {
@@ -109,13 +109,21 @@ public static class AuthenticationServiceCollectionExtensions
         return builder;
     }
 
-    static void RegisterIngressAuthenticationServices(IServiceCollection services)
+    static void RegisterIngressAuthenticationServices(IServiceCollection services, IEnumerable<C.OidcProvider> providers)
     {
+        var maximumCodeWindow = providers
+            .Where(provider => provider.Type == C.OidcProviderType.Code)
+            .Select(provider => provider.Code)
+            .OfType<C.CodeSignIn>()
+            .Select(settings => settings.Throttle.Window)
+            .DefaultIfEmpty(TimeSpan.MaxValue)
+            .Max();
+
         services.AddSingleton<ICodeChallengeStore>(serviceProvider =>
         {
             var configured = serviceProvider.GetRequiredService<IOptionsMonitor<C.Authentication>>().CurrentValue.CodeStatePath;
             var path = string.IsNullOrWhiteSpace(configured) ? Path.Combine(Path.GetTempPath(), "cratis-authproxy-code") : configured;
-            return new FileCodeChallengeStore(path, serviceProvider.GetRequiredService<TimeProvider>());
+            return new FileCodeChallengeStore(path, serviceProvider.GetRequiredService<TimeProvider>(), maximumCodeWindow);
         });
         services.AddSingleton<ICodeDelivery, CodeDelivery>();
         services.AddSingleton<IProviderClaimsEnricher, GitHubMembershipClaimsEnricher>();
