@@ -213,10 +213,7 @@ public sealed class UserAccessTokens(
 
             using var response = await httpClientFactory.CreateClient(HttpClientName).SendAsync(request, cancellationToken);
             using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
-
-            // A received rotation must not inherit the time spent waiting for the provider.
-            using var persistence = new CancellationTokenSource(_refreshTimeout);
-            return await ReadRefreshResponse(refresh, response, document.RootElement, persistence.Token);
+            return await ReadRefreshResponse(refresh, response, document.RootElement);
         }
         catch (Exception exception) when (
             exception is HttpRequestException or JsonException or OidcClientCredentialUnavailable or InvalidOperationException or IOException
@@ -227,11 +224,11 @@ public sealed class UserAccessTokens(
         }
     }
 
-    async Task<UserAccessTokenResult> ReadRefreshResponse(RefreshRequest refresh, HttpResponseMessage response, JsonElement root, CancellationToken cancellationToken)
+    async Task<UserAccessTokenResult> ReadRefreshResponse(RefreshRequest refresh, HttpResponseMessage response, JsonElement root)
     {
         if (!response.IsSuccessStatusCode)
         {
-            return await HandleRefreshRefusal(refresh, response, root, cancellationToken);
+            return await HandleRefreshRefusal(refresh, response, root);
         }
 
         if (!TryReadBearerToken(root, out var token))
@@ -240,21 +237,23 @@ public sealed class UserAccessTokens(
             return UserAccessTokenResult.Failed(UserAccessTokenFailure.ProviderUnavailable);
         }
 
-        await StoreRotatedRefreshToken(refresh, root, cancellationToken);
-        await CacheAccessToken(refresh, root, token, cancellationToken);
+        // The old refresh token may already be invalid. Save the replacement before starting the cache deadline.
+        await StoreRotatedRefreshToken(refresh, root);
+        using var persistence = new CancellationTokenSource(_refreshTimeout, timeProvider);
+        await CacheAccessToken(refresh, root, token, persistence.Token);
 
         // A logout during redemption must also prevent this request from forwarding the new token.
-        return await store.Get(refresh.SessionId, cancellationToken) is null
+        return await store.Get(refresh.SessionId, persistence.Token) is null
             ? UserAccessTokenResult.Failed(UserAccessTokenFailure.NoRefreshToken)
             : UserAccessTokenResult.Success(token);
     }
 
-    async Task StoreRotatedRefreshToken(RefreshRequest refresh, JsonElement root, CancellationToken cancellationToken)
+    async Task StoreRotatedRefreshToken(RefreshRequest refresh, JsonElement root)
     {
         var session = refresh.Session;
         if (StringProperty(root, "refresh_token") is { Length: > 0 } rotated && rotated != session.RefreshToken)
         {
-            await store.Update(refresh.SessionId, session with { RefreshToken = rotated }, cancellationToken);
+            await store.Update(refresh.SessionId, session with { RefreshToken = rotated }, CancellationToken.None);
         }
     }
 
@@ -266,14 +265,15 @@ public sealed class UserAccessTokens(
         await store.SetAccessToken(new UserTokenAudience(refresh.SessionId, refresh.Audience), new CachedUserAccessToken(token, now + lifetime, renewAt), renewAt, cancellationToken);
     }
 
-    async Task<UserAccessTokenResult> HandleRefreshRefusal(RefreshRequest refresh, HttpResponseMessage response, JsonElement root, CancellationToken cancellationToken)
+    async Task<UserAccessTokenResult> HandleRefreshRefusal(RefreshRequest refresh, HttpResponseMessage response, JsonElement root)
     {
         var error = root.ValueKind == JsonValueKind.Object ? StringProperty(root, "error") : null;
         logger.RefreshRefused(refresh.Session.Scheme, (int)response.StatusCode, error ?? "(none)");
         if (string.Equals(error, "invalid_grant", StringComparison.Ordinal))
         {
             // invalid_grant may mean missing consent or resource-specific policy, not a dead session.
-            await store.SetRefreshRejected(refresh.SessionId, refresh.Audience, timeProvider.GetUtcNow() + _refreshRejectionBackoff, cancellationToken);
+            using var persistence = new CancellationTokenSource(_refreshTimeout, timeProvider);
+            await store.SetRefreshRejected(refresh.SessionId, refresh.Audience, timeProvider.GetUtcNow() + _refreshRejectionBackoff, persistence.Token);
             return UserAccessTokenResult.Failed(UserAccessTokenFailure.RefreshTokenRejected);
         }
 
