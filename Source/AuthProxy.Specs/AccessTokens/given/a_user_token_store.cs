@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Cratis.AuthProxy.AccessTokens.given;
 
@@ -11,13 +12,13 @@ namespace Cratis.AuthProxy.AccessTokens.given;
 public class a_user_token_store : Specification
 {
     protected RecordingDistributedCache _cache;
-    protected ManualTime _time;
+    protected FakeTimeProvider _time;
     protected UserTokenStore _store;
     protected C.AuthProxy _config;
 
     void Establish()
     {
-        _time = new ManualTime(new DateTimeOffset(2026, 10, 1, 12, 0, 0, TimeSpan.Zero));
+        _time = new FakeTimeProvider(new DateTimeOffset(2026, 10, 1, 12, 0, 0, TimeSpan.Zero));
         _cache = new RecordingDistributedCache(_time);
         _config = new C.AuthProxy();
         var config = Substitute.For<IOptionsMonitor<C.AuthProxy>>();

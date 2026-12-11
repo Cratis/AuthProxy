@@ -66,6 +66,7 @@ public class RecordingDistributedCache(TimeProvider timeProvider) : IDistributed
         if (BeforeSet is { } beforeSet)
         {
             await beforeSet(key);
+            token.ThrowIfCancellationRequested();
         }
 
         WriteEntry(key, value, options);
