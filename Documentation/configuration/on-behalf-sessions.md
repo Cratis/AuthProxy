@@ -84,6 +84,8 @@ On success, `200 OK` with the `.cratis-on-behalf` cookie set:
 }
 ```
 
+The response also has `rehearsal`: the [rehearsal](rehearsals.md#on-behalf-sessions) the actor had selected when the session started, or `null` for production. The session is pinned to it for its whole life, like its tenant.
+
 | Status | `error` | Meaning |
 |---|---|---|
 | `400` | `invalid-request` | The body is missing, malformed, or names the actor themselves. |
@@ -120,9 +122,12 @@ Describes the current session, re-checking the grant when it is due:
   "issue": "<issue id>",
   "startedAt": "2026-09-01T12:00:00+00:00",
   "expiresAt": "2026-09-01T13:00:00+00:00",
+  "rehearsal": null,
   "represented": { "identityProvider": "<idp>", "userId": "<subject>", "userDetails": "<name or email>" }
 }
 ```
+
+`rehearsal` is the rehearsal the session is pinned to, or `null` for production.
 
 It answers `404` with `no-session` when there is none, and `503` with `unavailable` when the grant cannot be
 checked.

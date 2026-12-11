@@ -160,6 +160,42 @@ Covered headers are every `x-ms-client-principal*` and `x-cratis-on-behalf*` hea
 
 The signed principal can carry an `auth_time` claim, in Unix seconds, when a service uses [fresh authentication](fresh-authentication.md). A receiver may rely on it only after the proof verifies.
 
+### Rehearsals and the v3 proof
+
+A request carrying `x-cratis-rehearsal`, `x-cratis-availability-overrides` or `x-cratis-availability-override-permission` is signed with the `v3` proof instead. It is the `v1` proof with two differences:
+
+- The envelope starts with `v3`: `v3.<key-id>.<unix-seconds>.<base64url-nonce>.<base64url-hmac>`.
+- The canonical input starts with `Cratis.AuthProxy.ForwardedIdentity.v3`, and the three headers are covered when present, framed and sorted exactly like the others.
+
+A request carrying none of them is signed `v1`, byte for byte as before. AuthProxy writes these headers itself after stripping every inbound copy, and refuses to sign a value it would never write: a rehearsal that is not a rehearsal name, overrides that are not in the v1 bitset form, or overrides without a `narrow` or `widen` permission. Only services signed with the HMAC proof receive them; see [Rehearsals](rehearsals.md).
+
+For the Arc vector request above, in the rehearsal `Staging` with the overrides `v1.0123456789abcdef.AQ` and the permission `narrow`, the canonical input is:
+
+```text
+Cratis.AuthProxy.ForwardedIdentity.v3
+8:arc-test
+2:k1
+10:1700000000
+43:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+4:POST
+11:/base/a%2Fb
+1:6
+41:x-cratis-availability-override-permission
+6:narrow
+31:x-cratis-availability-overrides
+22:v1.0123456789abcdef.AQ
+18:x-cratis-rehearsal
+7:Staging
+21:x-ms-client-principal
+112:<principal>
+24:x-ms-client-principal-id
+1:u
+26:x-ms-client-principal-name
+1:n
+```
+
+With the vector key, its MAC is `sdCF7UST8_3nrcWko861IZSh0KWPNrCVyD8xTkJRD70`. The `v2` ES256 proof has no version covering the rehearsal headers.
+
 Arc also covers a custom `Tenancy.HttpHeader` when configured. AuthProxy signs only its fixed modern/legacy tenant headers; a receiver configured to consume another tenant header is not compatible with this producer configuration.
 
 ## Failures and diagnostics
