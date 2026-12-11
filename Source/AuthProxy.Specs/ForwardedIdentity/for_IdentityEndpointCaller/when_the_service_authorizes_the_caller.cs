@@ -13,5 +13,6 @@ public class when_the_service_authorizes_the_caller : given.a_caller_answered_by
     async Task Because() => _outcome = await Call(CancellationToken.None);
 
     [Fact] void should_be_positive() => _outcome.Status.ShouldEqual(IdentityVerificationStatus.Positive);
+    [Fact] void should_treat_the_single_verdict_as_verified() => _outcome.Reason.ShouldEqual(IdentityVerificationReason.Verified);
     [Fact] void should_carry_the_details() => _outcome.Details["name"]!.GetValue<string>().ShouldEqual("n");
 }
