@@ -117,8 +117,10 @@ public class BearerRouteMiddleware(
 
     static bool RequiresGrant(C.AuthProxy current, string serviceName) => current.Services[serviceName].ForwardedIdentity?.Version == "v2";
 
-    static bool AcceptsUnavailable(ResolvedBearerRoute route, bool requireEvidence) => !requireEvidence
-        && route.Route.IntrospectionUnavailable == C.IntrospectionFailurePolicy.Accept && Dpop.DpopIntrospection.AllowsUnavailable(route);
+    static bool AcceptsUnavailable(HttpContext context, ResolvedBearerRoute route, bool requireEvidence) => !requireEvidence
+        && route.Route.IntrospectionUnavailable == C.IntrospectionFailurePolicy.Accept
+        && Dpop.DpopIntrospection.AllowsUnavailable(route)
+        && !TokenExchange.BearerTokenExchange.WasExchanged(context);
 
     static bool AllowsTransport(HttpContext context, C.AuthProxy current) =>
         context.Request.IsHttps
@@ -225,11 +227,7 @@ public class BearerRouteMiddleware(
 
         var requiresGrant = RequiresGrant(current, route.ServiceName);
         var activity = await ConfirmActive(context, route, validation, requiresGrant);
-        if (activity is null)
-        {
-            DiscardExchange(context);
-            return;
-        }
+        if (activity is null) return;
 
         validation = await AuthorizeExternal(context, route, current, validation);
         if (validation is null)
@@ -413,11 +411,12 @@ public class BearerRouteMiddleware(
             case IntrospectionVerdict.Active:
                 return result;
 
-            case IntrospectionVerdict.Unavailable when AcceptsUnavailable(route, requireEvidence):
+            case IntrospectionVerdict.Unavailable when AcceptsUnavailable(context, route, requireEvidence):
                 logger.IntrospectionUnavailableAccepted(issuer.Issuer, route.Prefix, route.ServiceName);
                 return result;
 
             case IntrospectionVerdict.Unavailable:
+                // Refuse this request without discarding the one-time exchange.
                 logger.BearerIntrospectionRefused(issuer.Issuer, route.Prefix, route.ServiceName);
                 BearerChallenge.Write(context, BearerTokenValidation.Refused(BearerTokenValidationStatus.IntrospectionUnavailable, "The issuer's introspection endpoint is unavailable."), route);
                 return null;
@@ -425,6 +424,7 @@ public class BearerRouteMiddleware(
             default:
                 logger.BearerTokenRevoked(route.Prefix, route.ServiceName);
                 Dpop.DpopChallenge.Write(context, BearerTokenValidation.Refused(BearerTokenValidationStatus.Revoked, "The issuer reports the token is not active."), route);
+                DiscardExchange(context);
                 return null;
         }
     }
