@@ -1201,7 +1201,7 @@ issuer must allow that client to introspect tokens for every audience its routes
 |---------------|--------------------------|----------------|
 | Token active | Forwarded | Forwarded |
 | Token not active | `401` `invalid_token`, the same answer as any invalid token | `401` `invalid_token` |
-| Cannot be asked: timeout, error status, throttled, redirect, unreadable answer, or AuthProxy's own client refused | `503` with `Retry-After` | Forwarded on local validation alone, with a warning |
+| Cannot be asked: timeout, error status, throttled, redirect, unreadable answer, or AuthProxy's own client refused | `503` with `Retry-After` | Forwarded on local validation alone, with a warning; a token exchanged through `TokenExchange` is still refused with `503` and `Retry-After` |
 
 - **A revoked token is refused within `CacheDuration`** (at most thirty seconds): an *active* answer is reused for
   that long, never longer than the token's own expiry. Set `CacheDuration` to zero to ask on every request.
@@ -1213,6 +1213,10 @@ issuer must allow that client to introspect tokens for every audience its routes
   redirects and sends no cookies. Only tokens that passed local validation are sent. Concurrent requests with the
   same token share one call.
 - Neither the token nor its hash, the client secret or an answer body is written to a log.
+- **An exchanged token is never forwarded while introspection is unavailable.** A request whose token came from
+  `TokenExchange` gets `503` with `Retry-After` even with `IntrospectionUnavailable: Accept`. AuthProxy keeps the
+  exchange, so it is reused once activity can be verified again, and never past its original expiry. Only an
+  inactive or revoked answer discards it.
 - `Accept` on an MCP route is refused at startup: an MCP route must not accept a token that could not be
   confirmed. AuthProxy logs a warning at startup for an MCP route whose issuer has no `Introspection`.
 - This is a decision made once per request at the edge. Backends should keep validating what they are sent, and
