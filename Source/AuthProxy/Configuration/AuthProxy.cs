@@ -153,6 +153,12 @@ public class AuthProxy
     public Dpop Dpop { get; set; } = new();
 
     /// <summary>
+    /// Gets or sets the rehearsal configuration: the operator lock that opens rehearsal selection, and the service
+    /// that confirms it. Closed by default, in which case every request runs in production.
+    /// </summary>
+    public Rehearsals Rehearsals { get; set; } = new();
+
+    /// <summary>
     /// Gets or sets the <see cref="Tenants"/>.
     /// Tenants are keyed by tenant ID string.
     /// </summary>

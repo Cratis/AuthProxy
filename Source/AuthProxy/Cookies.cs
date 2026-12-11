@@ -94,6 +94,18 @@ public static class Cookies
     public const string Tenant = ".cratis-tenant";
 
     /// <summary>
+    /// HTTP-only cookie holding the sealed rehearsal the signed-in account selected. It is bound to that account and
+    /// is worth nothing on its own: the selection is confirmed against the application before it is forwarded.
+    /// </summary>
+    public const string Rehearsal = ".cratis-rehearsal";
+
+    /// <summary>
+    /// HTTP-only cookie holding the sealed availability overrides (the v1 bitset) the signed-in account chose. It is
+    /// bound to that account, and the overrides are forwarded only within the permission the application confirmed.
+    /// </summary>
+    public const string AvailabilityOverrides = ".cratis-availability-overrides";
+
+    /// <summary>
     /// Short-lived HTTP-only cookie used to carry the validated final post-logout redirect target across
     /// the RP-initiated logout round-trip to the identity provider's end-session endpoint and back to the
     /// logout callback (<see cref="WellKnownPaths.LogoutCallback"/>).

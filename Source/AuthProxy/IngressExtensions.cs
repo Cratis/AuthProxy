@@ -15,6 +15,7 @@ using Cratis.AuthProxy.KeyRing;
 using Cratis.AuthProxy.Links;
 using Cratis.AuthProxy.OnBehalfSessions;
 using Cratis.AuthProxy.Registrations;
+using Cratis.AuthProxy.Rehearsals;
 using Cratis.AuthProxy.ReverseProxy;
 using Cratis.AuthProxy.Tenancy;
 using Microsoft.AspNetCore.DataProtection;
@@ -124,6 +125,9 @@ public static class IngressExtensions
 
         // The on-behalf gate is placed by UseIngress too, and is inert until the OnBehalf section is configured.
         builder.AddActingOnBehalf();
+
+        // So is rehearsal selection, inert until the operator opens its lock.
+        builder.AddRehearsals();
 
         builder.Services.AddSingleton<IValidateOptions<C.AuthProxy>, KeyRingConfigurationValidator>();
         builder.Services.AddSingleton<IValidateOptions<C.AuthProxy>, CredentialBindingConfigurationValidator>();
@@ -303,6 +307,10 @@ public static class IngressExtensions
             identityApp.UseMiddleware<IdentityMiddleware>();
             identityApp.UseMiddleware<InviteRedirectMiddleware>();
             identityApp.UseMiddleware<IdentityForwardingGuardMiddleware>();
+
+            // Last, once the tenant is resolved and the caller is allowed in, so a rehearsal selection is confirmed in
+            // the request's tenant and only for a caller who may be here at all.
+            identityApp.UseMiddleware<RehearsalMiddleware>();
         });
     }
 

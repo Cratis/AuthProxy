@@ -6,6 +6,7 @@ using Cratis.AuthProxy.Authentication;
 using Cratis.AuthProxy.Authorization;
 using Cratis.AuthProxy.BearerRoutes.Introspection;
 using Cratis.AuthProxy.BearerRoutes.PersonalAccessTokens;
+using Cratis.AuthProxy.Rehearsals;
 using Cratis.AuthProxy.Tenancy;
 using Microsoft.Extensions.Options;
 using C = Cratis.AuthProxy.Configuration;
@@ -141,6 +142,27 @@ public class BearerRouteMiddleware(
         && Uri.TryCreate($"http://{context.Request.Host}/", UriKind.Absolute, out var uri)
         && uri.IsLoopback;
 
+    static BearerForwardedIdentity? ChooseRehearsal(HttpContext context, ResolvedBearerRoute route, C.AuthProxy current, BearerTokenValidation validation, BearerForwardedIdentity? identity)
+    {
+        if (identity is null)
+        {
+            return null;
+        }
+
+        // A client that is not a browser never names its rehearsal in a header: the token or the client registration
+        // does, and a token naming one that cannot be honored is refused rather than run in production.
+        var claims = validation.Principal!.Claims.Select(_ => (_.Type, _.Value));
+        var rehearsal = CredentialRehearsals.ForBearerToken(claims, identity.Scopes, identity.ClientId, route.Route, current.Rehearsals);
+        if (rehearsal.IsRefused)
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            MachineResponse.Write(context, StatusCodes.Status403Forbidden, rehearsal.Refusal!);
+            return null;
+        }
+
+        return identity with { Rehearsal = rehearsal.Rehearsal };
+    }
+
     async Task ServeResourceMetadata(HttpContext context, ResolvedBearerRoute route)
     {
         // A route that accepts personal access tokens only has no OAuth metadata to serve, and nothing is
@@ -237,7 +259,8 @@ public class BearerRouteMiddleware(
         }
 
         var identity = requiresGrant ? CreateOAuthIdentity(context, route, validation, activity) : BearerForwardedIdentity.From(validation, route);
-        await ForwardExternal(context, route, validation, await ChooseOrganization(context, route, identity));
+        identity = await ChooseOrganization(context, route, identity);
+        await ForwardExternal(context, route, validation, ChooseRehearsal(context, route, current, validation, identity));
     }
 
     async Task<BearerTokenValidation?> ValidatePresentation(HttpContext context, ResolvedBearerRoute route)

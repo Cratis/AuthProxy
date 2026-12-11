@@ -20,6 +20,7 @@ namespace Cratis.AuthProxy.OnBehalfSessions;
 /// <param name="attestations">The issuer of the assertion forwarded with every on-behalf request.</param>
 /// <param name="ledger">The per-instance record of fresh grants and ended sessions.</param>
 /// <param name="logger">The logger.</param>
+/// <param name="rehearsalCookies">The actor's rehearsal selection, pinned to a session when it starts.</param>
 /// <remarks>
 /// Every way this can go wrong goes towards the actor not acting as anybody: a session is only issued after a live
 /// grant and an acknowledged start, a session whose grant is gone or whose actor is no longer the one signed in
@@ -32,7 +33,8 @@ public sealed class OnBehalfSessions(
     IOnBehalfSessionNotifier notifier,
     IOnBehalfAttestations attestations,
     OnBehalfSessionLedger ledger,
-    ILogger<OnBehalfSessions> logger) : IOnBehalfSessions
+    ILogger<OnBehalfSessions> logger,
+    Rehearsals.RehearsalCookies? rehearsalCookies = null) : IOnBehalfSessions
 {
     /// <summary>
     /// The longest a tenant, subject or issue may be.
@@ -160,6 +162,9 @@ public sealed class OnBehalfSessions(
         && string.Equals(value, value.Trim(), StringComparison.Ordinal)
         && !value.Any(char.IsControl);
 
+    string? PinnedRehearsal(HttpContext context) =>
+        config.CurrentValue.Rehearsals.Selection.Enabled ? rehearsalCookies?.ReadRehearsal(context, out _) : null;
+
     async Task<OnBehalfStartResult> StartGrantedSession(HttpContext context, OnBehalfStartRequest request, C.OnBehalf settings, ClientPrincipal actor)
     {
         var now = ledger.Now;
@@ -170,7 +175,10 @@ public sealed class OnBehalfSessions(
             request.Subject!,
             request.Issue!,
             now,
-            now.Add(settings.MaximumLifetime));
+            now.Add(settings.MaximumLifetime))
+        {
+            Rehearsal = PinnedRehearsal(context),
+        };
 
         var grant = await grants.Check(session, actor, context.RequestAborted);
         if (grant.Status is OnBehalfGrantStatus.NotLive or OnBehalfGrantStatus.Expired)

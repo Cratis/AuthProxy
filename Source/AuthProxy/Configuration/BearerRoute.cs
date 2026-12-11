@@ -164,6 +164,13 @@ public class BearerRoute
     public BearerRoutePersonalAccessTokens? PersonalAccessTokens { get; set; }
 
     /// <summary>
+    /// Gets or sets how this route finds the rehearsal a client runs in. Leave unset to use the defaults of
+    /// <see cref="BearerRouteRehearsals"/>: a <c language="text">rehearsal</c> claim or a <c language="text">rehearsal:&lt;Name&gt;</c>
+    /// scope or role.
+    /// </summary>
+    public BearerRouteRehearsals? Rehearsals { get; set; }
+
+    /// <summary>
     /// Gets or sets what this route does when the introspection endpoint of a token's issuer cannot be asked.
     /// Defaults to <see cref="IntrospectionFailurePolicy.Refuse"/>; an MCP route (prefix starting with
     /// <c language="text">/mcp</c>) cannot use <see cref="IntrospectionFailurePolicy.Accept"/>.

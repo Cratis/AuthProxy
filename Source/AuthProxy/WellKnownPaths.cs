@@ -54,6 +54,30 @@ public static class WellKnownPaths
     public const string SelectTenant = "/.cratis/select-tenant";
 
     /// <summary>
+    /// The well-known path a signed-in user posts to, to select a rehearsal (<c language="text">{ "rehearsal": "Staging" }</c>)
+    /// or to leave one (<c language="text">{ "rehearsal": null }</c>).
+    /// </summary>
+    public const string SelectRehearsal = "/.cratis/select-rehearsal";
+
+    /// <summary>
+    /// The well-known path a signed-in user posts to, to set availability overrides
+    /// (<c language="text">{ "overrides": "v1...." }</c>) or to clear them (<c language="text">{ "overrides": null }</c>).
+    /// </summary>
+    public const string AvailabilityOverrides = "/.cratis/availability-overrides";
+
+    /// <summary>
+    /// The well-known path that tells a tool what may be switched behind AuthProxy, and which lock is closed when
+    /// something may not.
+    /// </summary>
+    public const string Switching = "/.cratis/switching";
+
+    /// <summary>
+    /// The application's rehearsal confirmation endpoint, called by AuthProxy with the signed identity. It is served by
+    /// the application, not by AuthProxy.
+    /// </summary>
+    public const string RehearsalsSelectable = "/.cratis/rehearsals/selectable";
+
+    /// <summary>
     /// The well-known path that logs the current user out. It initiates a full-chain logout: when the
     /// session was established through an OIDC provider it redirects the browser to that provider's
     /// end-session endpoint (RP-initiated logout), otherwise it clears the local session directly. The
@@ -147,6 +171,9 @@ public static class WellKnownPaths
         Token,
         LoginPage,
         SelectTenant,
+        SelectRehearsal,
+        AvailabilityOverrides,
+        Switching,
         Logout,
         Link,
         OnBehalf,
