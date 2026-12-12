@@ -22,6 +22,7 @@ Cratis AuthProxy is configured entirely through the `Cratis:AuthProxy` section o
       "Session": { ... },
       "SignIn": { ... },
       "OnBehalf": { ... },
+      "Rehearsals": { ... },
       "Logout": { ... },
       "Ingress": { ... },
       "Invite": { ... },
@@ -51,6 +52,7 @@ Cratis AuthProxy is configured entirely through the `Cratis:AuthProxy` section o
 | [Authorization](authorization.md) | Requiring a claim — a role, a group, a GitHub organization or team — before any request is forwarded. |
 | [Admission](admission.md) | Answering nothing at all until a caller presents a capability your own verifier admits, for a deployment whose existence is not meant to be discoverable. |
 | [On-behalf Sessions](on-behalf-sessions.md) | Letting a support person or agent act on behalf of one user in one tenant, for one issue, while the application confirms a live grant. |
+| [Rehearsals](rehearsals.md) | Letting signed-in users select a rehearsal and availability overrides, confirmed by the application; the operator lock (`Rehearsals:Selection`), its optional live source, and the rehearsal of machine and delegated clients. |
 | [Tenancy](tenancy.md) | How the auth proxy resolves the current tenant from each request, and how to verify tenant existence. |
 | [Credential Binding](tenancy.md#credential-binding) | Binding AuthProxy-issued credentials to a trusted resource and environment through `CredentialBinding`. |
 | [Tenant Selection Page](tenant-selection.md) | How selection-based tenant resolution works and how to build/override `select-tenant.html`. |

@@ -14,7 +14,8 @@ first, third and fourth itself.
 
 Rehearsal selection is closed by default. Two locks must both be open before anything is selected:
 
-- **The operator lock**, `Cratis:AuthProxy:Rehearsals:Selection:Enabled`, in AuthProxy.
+- **The operator lock**, `Cratis:AuthProxy:Rehearsals:Selection:Enabled`, in AuthProxy, optionally overridden by a
+  [live source](#change-the-operator-lock-without-a-restart).
 - **The application's switching setting** and policy, which decide who may select which rehearsal and with which
   override permission.
 
@@ -39,8 +40,9 @@ Rehearsal selection is closed by default. Two locks must both be open before any
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `Selection.Enabled` | `false` | Opens rehearsal selection and availability overrides. While it is off, nothing is forwarded, any selection a browser holds is removed, and a token that names a rehearsal is refused. |
+| `Selection.Enabled` | `false` | Opens rehearsal selection and availability overrides. With a `Source`, the configured default. While it is off, nothing is forwarded, any selection a browser holds is removed, and a token that names a rehearsal is refused. |
 | `Selection.Service` | empty | The service whose backend confirms selections. Empty uses the default service, or the only service with a backend. |
+| `Selection.Source` | unset | A live source of the lock. See [Change the operator lock without a restart](#change-the-operator-lock-without-a-restart). |
 | `Clients` | empty | Machine clients mapped to the rehearsal they always run in. See [Machine and delegated clients](#machine-and-delegated-clients). |
 
 The confirming service must sign forwarded identity with the HMAC proof (`ForwardedIdentity.Version` `v1`, the default),
@@ -49,6 +51,71 @@ can confirm a selection.
 
 Rehearsal headers are forwarded only to services signed with the HMAC proof. A service that is not signed, or that uses the
 `v2` ES256 proof, could not tell them from a forgery: it receives none, and its requests run in production.
+
+### Change the operator lock without a restart
+
+`Selection.Enabled` is the configured default. An operator console such as Cratis Direct can serve a live value that
+wins over it, so the lock opens or closes without a deployment:
+
+```json
+{
+  "Cratis": {
+    "AuthProxy": {
+      "Rehearsals": {
+        "Selection": {
+          "Enabled": false,
+          "Source": {
+            "Url": "https://direct.example.com/environments/production/rehearsal-selection",
+            "Credential": "<from a secret>",
+            "RefreshInterval": "00:00:30",
+            "MaxStaleness": "00:10:00"
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `Source.Url` | | The absolute URL to poll. It must use HTTPS; HTTP is allowed only in the `LocalDevelopment` [profile](backend-tls.md). |
+| `Source.Credential` | | A secret of at least 32 visible ASCII characters, sent as `Authorization: Bearer <credential>`. It identifies the environment to the source. Supply it from a secret, for example `Cratis__AuthProxy__Rehearsals__Selection__Source__Credential`. |
+| `Source.RefreshInterval` | `00:00:30` | The time between two polls, between 5 seconds and 1 hour. Each wait varies by up to a tenth either way, so replicas do not poll in step. |
+| `Source.MaxStaleness` | `00:10:00` | How long the last live value is kept after the source was last reached. Longer than `RefreshInterval`, at most 1 day. |
+
+Each AuthProxy instance polls `GET Url` and expects:
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+ETag: "42"
+
+{ "enabled": true, "version": 42 }
+```
+
+- `version` is a 64-bit integer the source increases with every change. A value with a lower version than the last one
+  AuthProxy has seen is ignored, so an old answer cannot reopen or close the lock.
+- AuthProxy sends the `ETag` back as `If-None-Match`. A `304 Not Modified` confirms the value it holds.
+- Until the source has answered, the configured default applies.
+- When the source cannot be reached, answers with an error, or answers something other than the JSON above, AuthProxy
+  keeps the last live value until `MaxStaleness` has passed since it last reached the source. Then the configured default
+  applies again, until the source answers.
+- Redirects are not followed, so the credential is sent only to the configured URL. Neither the URL nor the credential
+  is logged.
+- AuthProxy starts and reports ready without the source.
+
+AuthProxy sees a change at its next poll. Closing the lock then takes effect for new selections and for every request
+carrying an existing one: nothing is forwarded and the selection is removed, exactly as when `Enabled` is turned off in
+configuration. A token that names a
+rehearsal is refused while the lock is closed.
+
+Every change of the lock is logged with the old and new state and where the new state comes from: `configured`,
+`live`, or `fallback` when the live value has gone stale. It is also counted in
+[telemetry](telemetry.md#metrics) as `cratis.authproxy.rehearsals.selection.lock.changes`.
+
+With a source configured, AuthProxy treats the lock as one that can open at any time: startup validation requires a
+service that can confirm a selection, and allows `Clients` even while `Enabled` is `false`.
 
 ---
 

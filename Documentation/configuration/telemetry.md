@@ -59,6 +59,8 @@ request is one trace from the caller to your application. The W3C `baggage` head
 | `cratis.authproxy.bearer.validations` | `{validation}` | `cratis.authproxy.bearer.outcome` | Bearer token validations. |
 | `cratis.authproxy.invite.exchanges` | `{exchange}` | `cratis.authproxy.invite.outcome` | Invitation exchanges. |
 | `cratis.authproxy.upstream.errors` | `{error}` | `error.type` | Requests that could not be forwarded to a service. |
+| `cratis.authproxy.rehearsals.selection.lock.changes` | `{change}` | `cratis.authproxy.rehearsals.selection.lock.state`, `cratis.authproxy.rehearsals.selection.lock.source` | Changes of the [rehearsal operator lock](rehearsals.md#change-the-operator-lock-without-a-restart), by the new state (`open` or `closed`) and where it comes from (`configured`, `live` or `fallback`). |
+| `cratis.authproxy.rehearsals.selection.source.polls` | `{poll}` | `cratis.authproxy.rehearsals.selection.source.outcome` | Polls of the live operator-lock source: `updated`, `not_modified`, `older_version`, `malformed` or `failed`. |
 
 The names are constants on `Cratis.AuthProxy.Telemetry.WellKnownTelemetryNames`.
 
