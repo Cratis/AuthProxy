@@ -25,11 +25,13 @@ namespace Cratis.AuthProxy.Rehearsals;
 /// <param name="config">The auth proxy configuration.</param>
 /// <param name="cookies">The rehearsal cookies.</param>
 /// <param name="confirmations">The application's confirmations.</param>
+/// <param name="selectionLock">The operator lock.</param>
 /// <param name="logger">The logger.</param>
 public sealed class RehearsalResolver(
     IOptionsMonitor<C.AuthProxy> config,
     RehearsalCookies cookies,
     IRehearsalConfirmations confirmations,
+    IRehearsalSelectionLock selectionLock,
     ILogger<RehearsalResolver> logger)
 {
     /// <summary>
@@ -44,12 +46,11 @@ public sealed class RehearsalResolver(
             return ForwardedRehearsal.Production;
         }
 
-        var current = config.CurrentValue;
-        var enabled = current.Rehearsals.Selection.Enabled;
+        var enabled = selectionLock.IsOpen;
         if (TryGetMachineClient(context, out var clientId))
         {
             // A machine client never selects: its registration decides, and cookies are not its to carry.
-            return Pinned(CredentialRehearsals.ForClient(clientId, current.Rehearsals));
+            return Pinned(CredentialRehearsals.ForClient(clientId, config.CurrentValue.Rehearsals, enabled));
         }
 
         if (context.TryGetOnBehalf(out var onBehalf))

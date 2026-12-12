@@ -57,17 +57,16 @@ public class when_resolving_a_bearer_token
     {
         var route = new C.BearerRoute { Rehearsals = new C.BearerRouteRehearsals { ClaimType = "stage", ScopePrefix = "stage." } };
 
-        var result = CredentialRehearsals.ForBearerToken([("rehearsal", "Other")], ["stage.Staging"], null, route, Rehearsals(enabled: true));
+        var result = CredentialRehearsals.ForBearerToken([("rehearsal", "Other")], ["stage.Staging"], null, route, Rehearsals(), selectionOpen: true);
 
         result.Rehearsal.ShouldEqual("Staging");
     }
 
     static CredentialRehearsal Resolve((string Type, string Value)[] claims, string[] scopes, string? clientId, bool enabled) =>
-        CredentialRehearsals.ForBearerToken(claims, scopes, clientId, new C.BearerRoute(), Rehearsals(enabled));
+        CredentialRehearsals.ForBearerToken(claims, scopes, clientId, new C.BearerRoute(), Rehearsals(), enabled);
 
-    static C.Rehearsals Rehearsals(bool enabled) => new()
+    static C.Rehearsals Rehearsals() => new()
     {
-        Selection = new C.RehearsalSelection { Enabled = enabled },
         Clients = new Dictionary<string, string> { [RegisteredClient] = "Sandbox" },
     };
 }

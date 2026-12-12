@@ -20,11 +20,13 @@ namespace Cratis.AuthProxy.Rehearsals;
 /// <param name="cookies">The rehearsal cookies.</param>
 /// <param name="confirmations">The application's confirmations.</param>
 /// <param name="resolver">The per-request rehearsal resolver.</param>
+/// <param name="selectionLock">The operator lock.</param>
 public sealed class RehearsalEndpoints(
     IOptionsMonitor<C.AuthProxy> config,
     RehearsalCookies cookies,
     IRehearsalConfirmations confirmations,
-    RehearsalResolver resolver)
+    RehearsalResolver resolver,
+    IRehearsalSelectionLock selectionLock)
 {
     /// <summary>The value reported for something that can be switched.</summary>
     public const string Selectable = "selectable";
@@ -147,7 +149,7 @@ public sealed class RehearsalEndpoints(
         {
             proxy = true,
             tenant = selection && !onBehalf ? Selectable : Fixed,
-            rehearsal = current.Rehearsals.Selection.Enabled ? Selectable : DisabledByOperator,
+            rehearsal = selectionLock.IsOpen ? Selectable : DisabledByOperator,
             user = Fixed,
             currentRehearsal = forwarded.Rehearsal,
         });
@@ -196,7 +198,7 @@ public sealed class RehearsalEndpoints(
             return (StatusCodes.Status401Unauthorized, "unauthenticated");
         }
 
-        if (!config.CurrentValue.Rehearsals.Selection.Enabled)
+        if (!selectionLock.IsOpen)
         {
             return (StatusCodes.Status403Forbidden, DisabledByOperator);
         }

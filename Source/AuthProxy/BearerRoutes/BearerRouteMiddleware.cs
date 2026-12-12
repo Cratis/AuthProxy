@@ -31,6 +31,7 @@ namespace Cratis.AuthProxy.BearerRoutes;
 /// <param name="timeProvider">The clock for grant evidence expiration.</param>
 /// <param name="tokenExchange">The optional external-token exchange.</param>
 /// <param name="organizations">The optional per-request organization selection, used by routes that configure <c language="text">Organizations</c>.</param>
+/// <param name="selectionLock">The rehearsal operator lock; without it a token naming a rehearsal is refused.</param>
 /// <remarks>
 /// Placed after endpoint selection but ahead of static files, authentication and everything after them, so a
 /// request on a bearer route never reaches the cookie session, provider selection, tenant selection or reverse-proxy
@@ -73,7 +74,8 @@ public class BearerRouteMiddleware(
     Dpop.DpopEnforcement? dpop = null,
     TimeProvider? timeProvider = null,
     TokenExchange.BearerTokenExchange? tokenExchange = null,
-    Organizations.BearerOrganizations? organizations = null)
+    Organizations.BearerOrganizations? organizations = null,
+    IRehearsalSelectionLock? selectionLock = null)
 {
     /// <inheritdoc cref="IMiddleware.InvokeAsync"/>
     public async Task InvokeAsync(HttpContext context)
@@ -142,7 +144,7 @@ public class BearerRouteMiddleware(
         && Uri.TryCreate($"http://{context.Request.Host}/", UriKind.Absolute, out var uri)
         && uri.IsLoopback;
 
-    static BearerForwardedIdentity? ChooseRehearsal(HttpContext context, ResolvedBearerRoute route, C.AuthProxy current, BearerTokenValidation validation, BearerForwardedIdentity? identity)
+    BearerForwardedIdentity? ChooseRehearsal(HttpContext context, ResolvedBearerRoute route, C.AuthProxy current, BearerTokenValidation validation, BearerForwardedIdentity? identity)
     {
         if (identity is null)
         {
@@ -152,7 +154,7 @@ public class BearerRouteMiddleware(
         // A client that is not a browser never names its rehearsal in a header: the token or the client registration
         // does, and a token naming one that cannot be honored is refused rather than run in production.
         var claims = validation.Principal!.Claims.Select(_ => (_.Type, _.Value));
-        var rehearsal = CredentialRehearsals.ForBearerToken(claims, identity.Scopes, identity.ClientId, route.Route, current.Rehearsals);
+        var rehearsal = CredentialRehearsals.ForBearerToken(claims, identity.Scopes, identity.ClientId, route.Route, current.Rehearsals, selectionLock?.IsOpen == true);
         if (rehearsal.IsRefused)
         {
             context.Response.Headers.CacheControl = "no-store";

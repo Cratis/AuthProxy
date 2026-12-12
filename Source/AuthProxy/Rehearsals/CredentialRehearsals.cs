@@ -25,13 +25,15 @@ public static class CredentialRehearsals
     /// <param name="clientId">The client the token was issued to, if known.</param>
     /// <param name="route">The bearer route.</param>
     /// <param name="rehearsals">The rehearsal configuration.</param>
+    /// <param name="selectionOpen">Whether the operator lock is open, from <see cref="IRehearsalSelectionLock"/>.</param>
     /// <returns>The rehearsal, or the refusal.</returns>
     public static CredentialRehearsal ForBearerToken(
         IEnumerable<(string Type, string Value)> claims,
         IEnumerable<string> scopes,
         string? clientId,
         C.BearerRoute route,
-        C.Rehearsals rehearsals)
+        C.Rehearsals rehearsals,
+        bool selectionOpen)
     {
         var settings = route.Rehearsals ?? new C.BearerRouteRehearsals();
         var claimed = Claimed(claims.ToArray(), scopes, settings).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -44,10 +46,10 @@ public static class CredentialRehearsals
         {
             return !RehearsalName.IsValid(claimed[0])
                 ? CredentialRehearsal.Invalid
-                : rehearsals.Selection.Enabled ? new(claimed[0]) : CredentialRehearsal.Disabled;
+                : selectionOpen ? new(claimed[0]) : CredentialRehearsal.Disabled;
         }
 
-        return new(ForClient(clientId, rehearsals));
+        return new(ForClient(clientId, rehearsals, selectionOpen));
     }
 
     /// <summary>
@@ -55,9 +57,10 @@ public static class CredentialRehearsals
     /// </summary>
     /// <param name="clientId">The client.</param>
     /// <param name="rehearsals">The rehearsal configuration.</param>
+    /// <param name="selectionOpen">Whether the operator lock is open, from <see cref="IRehearsalSelectionLock"/>.</param>
     /// <returns>The rehearsal, or <see langword="null"/> for production.</returns>
-    public static string? ForClient(string? clientId, C.Rehearsals rehearsals) =>
-        rehearsals.Selection.Enabled
+    public static string? ForClient(string? clientId, C.Rehearsals rehearsals, bool selectionOpen) =>
+        selectionOpen
         && !string.IsNullOrEmpty(clientId)
         && rehearsals.Clients.TryGetValue(clientId, out var rehearsal)
         && RehearsalName.IsValid(rehearsal)

@@ -21,6 +21,7 @@ namespace Cratis.AuthProxy.OnBehalfSessions;
 /// <param name="ledger">The per-instance record of fresh grants and ended sessions.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="rehearsalCookies">The actor's rehearsal selection, pinned to a session when it starts.</param>
+/// <param name="selectionLock">The operator lock; a rehearsal is pinned only while it is open.</param>
 /// <remarks>
 /// Every way this can go wrong goes towards the actor not acting as anybody: a session is only issued after a live
 /// grant and an acknowledged start, a session whose grant is gone or whose actor is no longer the one signed in
@@ -34,7 +35,8 @@ public sealed class OnBehalfSessions(
     IOnBehalfAttestations attestations,
     OnBehalfSessionLedger ledger,
     ILogger<OnBehalfSessions> logger,
-    Rehearsals.RehearsalCookies? rehearsalCookies = null) : IOnBehalfSessions
+    Rehearsals.RehearsalCookies? rehearsalCookies = null,
+    Rehearsals.IRehearsalSelectionLock? selectionLock = null) : IOnBehalfSessions
 {
     /// <summary>
     /// The longest a tenant, subject or issue may be.
@@ -163,7 +165,7 @@ public sealed class OnBehalfSessions(
         && !value.Any(char.IsControl);
 
     string? PinnedRehearsal(HttpContext context) =>
-        config.CurrentValue.Rehearsals.Selection.Enabled ? rehearsalCookies?.ReadRehearsal(context, out _) : null;
+        selectionLock?.IsOpen == true ? rehearsalCookies?.ReadRehearsal(context, out _) : null;
 
     async Task<OnBehalfStartResult> StartGrantedSession(HttpContext context, OnBehalfStartRequest request, C.OnBehalf settings, ClientPrincipal actor)
     {

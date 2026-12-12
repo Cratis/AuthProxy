@@ -16,8 +16,16 @@ public class RehearsalSelection
     /// <c language="text">/.cratis/availability-overrides</c>, forwards no rehearsal and no overrides, refuses a token
     /// that names a rehearsal, and reports <c language="text">disabled-by-operator</c> from <c language="text">/.cratis/switching</c>.
     /// The application's own switching setting is the second lock; both must be open.
+    /// <para>
+    /// With a <see cref="Source"/>, this is the configured default: a fresh live value wins over it.
+    /// </para>
     /// </remarks>
     public bool Enabled { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional live source of the operator lock. Leave unset to use <see cref="Enabled"/> alone.
+    /// </summary>
+    public RehearsalSelectionSource? Source { get; set; }
 
     /// <summary>
     /// Gets or sets the name of the service whose backend confirms a selection at

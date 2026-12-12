@@ -11,6 +11,7 @@ public class a_rehearsal_resolver : Specification
     protected C.AuthProxy _config;
     protected RehearsalCookies _cookies;
     protected IRehearsalConfirmations _confirmations;
+    protected RehearsalSelectionLock _selectionLock;
     protected RehearsalResolver _resolver;
     protected DefaultHttpContext _context;
     protected ForwardedRehearsal _forwarded;
@@ -22,7 +23,8 @@ public class a_rehearsal_resolver : Specification
         monitor.CurrentValue.Returns(_ => _config);
         _cookies = Rehearsals.given.rehearsal_cookies.For(monitor);
         _confirmations = Substitute.For<IRehearsalConfirmations>();
-        _resolver = new(monitor, _cookies, _confirmations, Substitute.For<ILogger<RehearsalResolver>>());
+        _selectionLock = Rehearsals.given.selection_lock.For(monitor);
+        _resolver = new(monitor, _cookies, _confirmations, _selectionLock, Substitute.For<ILogger<RehearsalResolver>>());
         _context = ContextFor("user-id");
     }
 

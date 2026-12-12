@@ -45,6 +45,78 @@ public class when_validating
         Validate(config).Failures!.Single().ShouldContain("requires");
     }
 
+    [Fact]
+    public void should_accept_a_live_source() => Validate(WithSource(_ => { })).Succeeded.ShouldBeTrue();
+
+    [Fact]
+    public void should_accept_a_client_registration_a_live_source_may_open()
+    {
+        var config = WithSource(_ => { });
+        config.Rehearsals.Selection.Enabled = false;
+        config.Rehearsals.Clients["importer"] = "Staging";
+
+        Validate(config).Succeeded.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void should_require_a_confirming_service_for_a_live_source_with_the_lock_closed()
+    {
+        var config = new C.AuthProxy();
+        config.Rehearsals.Selection.Source = Rehearsals.given.selection_lock.Source;
+
+        Validate(config).Failures!.Single().ShouldContain("Rehearsals:Selection:Service");
+    }
+
+    [Theory]
+    [InlineData("http://direct.example.com/lock", C.DeploymentProfile.Default, "must use HTTPS")]
+    [InlineData("direct.example.com/lock", C.DeploymentProfile.Default, "absolute HTTPS URL")]
+    [InlineData("https://user:secret@direct.example.com/lock", C.DeploymentProfile.Default, "absolute HTTPS URL")]
+    [InlineData("ftp://direct.example.com/lock", C.DeploymentProfile.Default, "absolute HTTPS URL")]
+    public void should_refuse_a_source_url_that_is_not_https(string url, C.DeploymentProfile profile, string failure)
+    {
+        var config = WithSource(source => source.Url = url);
+        config.Profile = profile;
+
+        Validate(config).Failures!.Single().ShouldContain(failure);
+    }
+
+    [Fact]
+    public void should_accept_an_http_source_in_local_development()
+    {
+        var config = WithSource(source => source.Url = "http://localhost:5000/lock");
+        config.Profile = C.DeploymentProfile.LocalDevelopment;
+
+        Validate(config).Succeeded.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("too-short-to-be-a-credential")]
+    [InlineData("a credential with spaces in it that is long enough")]
+    public void should_refuse_a_weak_or_malformed_credential(string credential) =>
+        Validate(WithSource(source => source.Credential = credential)).Failures!.Single().ShouldContain("Source:Credential");
+
+    [Theory]
+    [InlineData("00:00:01", "00:10:00", "RefreshInterval")]
+    [InlineData("02:00:00", "1.00:00:00", "RefreshInterval")]
+    [InlineData("00:00:30", "00:00:30", "MaxStaleness")]
+    [InlineData("00:00:30", "2.00:00:00", "MaxStaleness")]
+    public void should_refuse_intervals_that_are_not_sane(string refresh, string staleness, string failure) =>
+        Validate(WithSource(source =>
+        {
+            source.RefreshInterval = TimeSpan.Parse(refresh, System.Globalization.CultureInfo.InvariantCulture);
+            source.MaxStaleness = TimeSpan.Parse(staleness, System.Globalization.CultureInfo.InvariantCulture);
+        })).Failures!.Single().ShouldContain(failure);
+
+    static C.AuthProxy WithSource(Action<C.RehearsalSelectionSource> configure)
+    {
+        var config = Open("v1");
+        var source = Rehearsals.given.selection_lock.Source;
+        configure(source);
+        config.Rehearsals.Selection.Source = source;
+        return config;
+    }
+
     static ValidateOptionsResult Validate(C.AuthProxy config) => new RehearsalConfigurationValidator().Validate(null, config);
 
     static C.AuthProxy Open(string version) => new()

@@ -14,6 +14,7 @@ public class rehearsal_endpoints : Specification
     protected C.AuthProxy _config;
     protected RehearsalCookies _cookies;
     protected IRehearsalConfirmations _confirmations;
+    protected RehearsalSelectionLock _selectionLock;
     protected RehearsalEndpoints _endpoints;
     protected DefaultHttpContext _context;
     protected bool _handled;
@@ -25,8 +26,9 @@ public class rehearsal_endpoints : Specification
         monitor.CurrentValue.Returns(_ => _config);
         _cookies = Rehearsals.given.rehearsal_cookies.For(monitor);
         _confirmations = Substitute.For<IRehearsalConfirmations>();
-        var resolver = new RehearsalResolver(monitor, _cookies, _confirmations, Substitute.For<ILogger<RehearsalResolver>>());
-        _endpoints = new(monitor, _cookies, _confirmations, resolver);
+        _selectionLock = Rehearsals.given.selection_lock.For(monitor);
+        var resolver = new RehearsalResolver(monitor, _cookies, _confirmations, _selectionLock, Substitute.For<ILogger<RehearsalResolver>>());
+        _endpoints = new(monitor, _cookies, _confirmations, resolver, _selectionLock);
         _context = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("oid", "user-id")], "aad")) };
         _context.Request.Scheme = "https";
         _context.Request.Host = new("app.example.com");

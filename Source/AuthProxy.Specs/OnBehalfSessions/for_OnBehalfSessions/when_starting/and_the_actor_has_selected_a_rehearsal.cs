@@ -27,7 +27,8 @@ public class and_the_actor_has_selected_a_rehearsal : a_session_coordinator
             new OnBehalfAttestations(_configuration.Monitor, _time),
             _ledger,
             Substitute.For<ILogger<OnBehalfSessions>>(),
-            rehearsalCookies);
+            rehearsalCookies,
+            Rehearsals.given.selection_lock.For(_configuration.Monitor, _time));
     }
 
     async Task Because()

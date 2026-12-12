@@ -35,7 +35,8 @@ public class and_the_name_is_not_a_rehearsal_name
             var monitor = Substitute.For<IOptionsMonitor<C.AuthProxy>>();
             monitor.CurrentValue.Returns(new C.AuthProxy { Rehearsals = new C.Rehearsals { Selection = new C.RehearsalSelection { Enabled = true } } });
             var cookies = Rehearsals.given.rehearsal_cookies.For(monitor);
-            _endpoints = new(monitor, cookies, _confirmations, new RehearsalResolver(monitor, cookies, _confirmations, Substitute.For<ILogger<RehearsalResolver>>()));
+            var selectionLock = Rehearsals.given.selection_lock.For(monitor);
+            _endpoints = new(monitor, cookies, _confirmations, new RehearsalResolver(monitor, cookies, _confirmations, selectionLock, Substitute.For<ILogger<RehearsalResolver>>()), selectionLock);
         }
 
         public bool Asked => _confirmations.ReceivedCalls().Any();
