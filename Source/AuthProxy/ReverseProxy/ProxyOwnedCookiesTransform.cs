@@ -31,6 +31,8 @@ public class ProxyOwnedCookiesTransform : RequestTransform
         Cookies.Providers,
         Cookies.Tenants,
         Cookies.Tenant,
+        Cookies.Rehearsal,
+        Cookies.AvailabilityOverrides,
         Cookies.LogoutRedirect,
         Cookies.Antiforgery
     };

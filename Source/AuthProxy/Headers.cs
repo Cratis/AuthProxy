@@ -132,6 +132,32 @@ public static class Headers
     public const string LegacyServiceId = "Service-ID";
 
     /// <summary>
+    /// The rehearsal a request runs in. Absent means production. Only AuthProxy writes it — from a confirmed selection,
+    /// a pinned on-behalf session or a credential — so every inbound copy is removed, and it is forwarded only to a
+    /// service whose forwarded-identity proof covers it.
+    /// </summary>
+    public const string Rehearsal = "x-cratis-rehearsal";
+
+    /// <summary>
+    /// The application-internal branch header. It is never selectable from outside, so AuthProxy never writes it and
+    /// removes every inbound copy.
+    /// </summary>
+    public const string Branch = "x-cratis-branch";
+
+    /// <summary>
+    /// The availability overrides a request runs with, in the v1 bitset text form
+    /// (<c language="text">v1.&lt;manifestVersion&gt;.&lt;base64url bits&gt;</c>). Only AuthProxy writes it, and only together with
+    /// <see cref="AvailabilityOverridePermission"/>.
+    /// </summary>
+    public const string AvailabilityOverrides = "x-cratis-availability-overrides";
+
+    /// <summary>
+    /// The availability override permission the application confirmed for the caller — <c language="text">narrow</c> or
+    /// <c language="text">widen</c>. Only AuthProxy writes it, next to <see cref="AvailabilityOverrides"/>.
+    /// </summary>
+    public const string AvailabilityOverridePermission = "x-cratis-availability-override-permission";
+
+    /// <summary>
     /// The prefix of every header that marks a call as AuthProxy's own sign-in callback. A caller must never be able
     /// to send one, so everything under this prefix is stripped from an inbound request.
     /// </summary>

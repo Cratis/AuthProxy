@@ -2,8 +2,11 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.AuthProxy.Identity;
+using Cratis.AuthProxy.Rehearsals;
+using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using Yarp.ReverseProxy.Transforms;
+using C = Cratis.AuthProxy.Configuration;
 
 namespace Cratis.AuthProxy.BearerRoutes;
 
@@ -70,8 +73,23 @@ public class BearerRouteHeadersTransform : RequestTransform
             var value = HeaderValue.ToTransportValue(service);
             context.ProxyRequest.Headers.TryAddWithoutValidation(Headers.ServiceId, value);
             context.ProxyRequest.Headers.TryAddWithoutValidation(Headers.LegacyServiceId, value);
+            ApplyRehearsal(context, service, identity.Rehearsal);
         }
 
         return ValueTask.CompletedTask;
+    }
+
+    static void ApplyRehearsal(RequestTransformContext context, string service, string? rehearsal)
+    {
+        if (rehearsal is null)
+        {
+            return;
+        }
+
+        var config = context.HttpContext.RequestServices?.GetService<IOptionsMonitor<C.AuthProxy>>()?.CurrentValue;
+        if (config is not null && config.Services.TryGetValue(service, out var selected) && RehearsalHeaders.AreForwardedTo(selected))
+        {
+            RehearsalHeaders.Apply(context.ProxyRequest.Headers, new(rehearsal, null, OverridePermission.None));
+        }
     }
 }

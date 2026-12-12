@@ -1068,7 +1068,7 @@ document. Any other method on that path is answered `405` with `Allow: GET, HEAD
 
 ### Forwarded headers
 
-A request accepted on a bearer route is forwarded to the service backend with:
+A request accepted on a bearer route is forwarded to the service backend with the following headers. A token naming a rehearsal that cannot be honored is refused with `403` before anything is forwarded; see [Rehearsals](rehearsals.md#machine-and-delegated-clients).
 
 | Header | Value |
 |--------|-------|
@@ -1077,6 +1077,7 @@ A request accepted on a bearer route is forwarded to the service backend with:
 | `Tenant-ID` | The tenant from the token. |
 | `x-cratis-token-scope` | The granted scopes, space-separated. |
 | `x-cratis-token-client-id` | The client the token was issued to, from `azp` or else `client_id`. This is the client's *asserted* identity: a public client cannot prove which program is using it. |
+| `x-cratis-rehearsal` | The rehearsal the token or its client registration names, when [rehearsal selection](rehearsals.md#machine-and-delegated-clients) is open and the service is signed with the HMAC proof. Absent means production. |
 | `X-Forwarded-Proto` | The effective request scheme after trusted forwarded-header processing. Replaces every client-supplied value; normally `https`, or `http` only under an explicit transport exemption. |
 
 The principal also carries claims AuthProxy writes itself: `urn:cratis:bearer:issuer`, `urn:cratis:bearer:subject`

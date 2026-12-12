@@ -24,6 +24,11 @@ public sealed record BearerForwardedIdentity(
     /// <summary>Gets the standard-base64 JSON evidence from successful per-request DPoP verification.</summary>
     public string SenderBinding { get; init; } = "none";
 
+    /// <summary>
+    /// Gets the rehearsal the credential runs in, or <see langword="null"/> for production.
+    /// </summary>
+    public string? Rehearsal { get; init; }
+
     /// <summary>Gets independently verified per-request grant evidence, never reconstructed from forwarded headers.</summary>
     internal ForwardedIdentity.ForwardedIdentityTrustedContext? TrustedContext { get; init; }
 

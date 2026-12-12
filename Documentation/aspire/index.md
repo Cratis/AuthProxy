@@ -447,6 +447,22 @@ custom selection page and the full flow.
 
 ---
 
+## Rehearsals
+
+Rehearsal selection is closed by default. `WithRehearsalSelection` opens the operator lock and names the service that
+confirms a selection; that service must be signed with the HMAC forwarded-identity proof. `WithRehearsalClient` runs a
+machine client in one rehearsal:
+
+```csharp
+authproxy
+    .WithRehearsalSelection("portal")
+    .WithRehearsalClient("nightly-import", "Staging");
+```
+
+See [Rehearsals](../configuration/rehearsals.md) for the selection flow, overrides and the proof.
+
+---
+
 ## Invites, registration and lobby
 
 ### Core invite configuration

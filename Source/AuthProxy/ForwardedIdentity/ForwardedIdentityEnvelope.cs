@@ -27,7 +27,17 @@ internal static class ForwardedIdentityEnvelope
     /// <param name="nonce">The nonce.</param>
     /// <param name="mac">The MAC.</param>
     /// <returns>The signature header value.</returns>
-    internal static string Format(string keyId, string timestamp, string nonce, string mac) => $"v1.{keyId}.{timestamp}.{nonce}.{mac}";
+    internal static string Format(string keyId, string timestamp, string nonce, string mac) =>
+        Format(ForwardedIdentityCanonicalInput.Version1, keyId, timestamp, nonce, mac);
+
+    /// <summary>Formats the five-part envelope of the version the canonical input was built for.</summary>
+    /// <param name="version">The proof version, <c language="text">v1</c> or <c language="text">v3</c>.</param>
+    /// <param name="keyId">The key identifier.</param>
+    /// <param name="timestamp">The Unix-seconds timestamp.</param>
+    /// <param name="nonce">The nonce.</param>
+    /// <param name="mac">The MAC.</param>
+    /// <returns>The signature header value.</returns>
+    internal static string Format(string version, string keyId, string timestamp, string nonce, string mac) => $"{version}.{keyId}.{timestamp}.{nonce}.{mac}";
 
     /// <summary>Encodes bytes as unpadded base64url.</summary>
     /// <param name="bytes">The input bytes.</param>

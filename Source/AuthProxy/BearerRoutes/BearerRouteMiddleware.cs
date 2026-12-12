@@ -6,6 +6,7 @@ using Cratis.AuthProxy.Authentication;
 using Cratis.AuthProxy.Authorization;
 using Cratis.AuthProxy.BearerRoutes.Introspection;
 using Cratis.AuthProxy.BearerRoutes.PersonalAccessTokens;
+using Cratis.AuthProxy.Rehearsals;
 using Cratis.AuthProxy.Tenancy;
 using Microsoft.Extensions.Options;
 using C = Cratis.AuthProxy.Configuration;
@@ -30,6 +31,7 @@ namespace Cratis.AuthProxy.BearerRoutes;
 /// <param name="timeProvider">The clock for grant evidence expiration.</param>
 /// <param name="tokenExchange">The optional external-token exchange.</param>
 /// <param name="organizations">The optional per-request organization selection, used by routes that configure <c language="text">Organizations</c>.</param>
+/// <param name="selectionLock">The rehearsal operator lock; without it a token naming a rehearsal is refused.</param>
 /// <remarks>
 /// Placed after endpoint selection but ahead of static files, authentication and everything after them, so a
 /// request on a bearer route never reaches the cookie session, provider selection, tenant selection or reverse-proxy
@@ -72,7 +74,8 @@ public class BearerRouteMiddleware(
     Dpop.DpopEnforcement? dpop = null,
     TimeProvider? timeProvider = null,
     TokenExchange.BearerTokenExchange? tokenExchange = null,
-    Organizations.BearerOrganizations? organizations = null)
+    Organizations.BearerOrganizations? organizations = null,
+    IRehearsalSelectionLock? selectionLock = null)
 {
     /// <inheritdoc cref="IMiddleware.InvokeAsync"/>
     public async Task InvokeAsync(HttpContext context)
@@ -140,6 +143,27 @@ public class BearerRouteMiddleware(
         && IPAddress.IsLoopback(peer)
         && Uri.TryCreate($"http://{context.Request.Host}/", UriKind.Absolute, out var uri)
         && uri.IsLoopback;
+
+    BearerForwardedIdentity? ChooseRehearsal(HttpContext context, ResolvedBearerRoute route, C.AuthProxy current, BearerTokenValidation validation, BearerForwardedIdentity? identity)
+    {
+        if (identity is null)
+        {
+            return null;
+        }
+
+        // A client that is not a browser never names its rehearsal in a header: the token or the client registration
+        // does, and a token naming one that cannot be honored is refused rather than run in production.
+        var claims = validation.Principal!.Claims.Select(_ => (_.Type, _.Value));
+        var rehearsal = CredentialRehearsals.ForBearerToken(claims, identity.Scopes, identity.ClientId, route.Route, current.Rehearsals, selectionLock?.IsOpen == true);
+        if (rehearsal.IsRefused)
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            MachineResponse.Write(context, StatusCodes.Status403Forbidden, rehearsal.Refusal!);
+            return null;
+        }
+
+        return identity with { Rehearsal = rehearsal.Rehearsal };
+    }
 
     async Task ServeResourceMetadata(HttpContext context, ResolvedBearerRoute route)
     {
@@ -237,7 +261,8 @@ public class BearerRouteMiddleware(
         }
 
         var identity = requiresGrant ? CreateOAuthIdentity(context, route, validation, activity) : BearerForwardedIdentity.From(validation, route);
-        await ForwardExternal(context, route, validation, await ChooseOrganization(context, route, identity));
+        identity = await ChooseOrganization(context, route, identity);
+        await ForwardExternal(context, route, validation, ChooseRehearsal(context, route, current, validation, identity));
     }
 
     async Task<BearerTokenValidation?> ValidatePresentation(HttpContext context, ResolvedBearerRoute route)

@@ -79,6 +79,16 @@ public static class WellKnownTelemetryNames
     public const string UpstreamErrorsMetric = "cratis.authproxy.upstream.errors";
 
     /// <summary>
+    /// The counter of changes of the rehearsal selection operator lock, by state and source. Unit <c language="text">{change}</c>.
+    /// </summary>
+    public const string RehearsalSelectionLockChangesMetric = "cratis.authproxy.rehearsals.selection.lock.changes";
+
+    /// <summary>
+    /// The counter of polls of the live rehearsal selection source, by outcome. Unit <c language="text">{poll}</c>.
+    /// </summary>
+    public const string RehearsalSelectionSourcePollsMetric = "cratis.authproxy.rehearsals.selection.source.polls";
+
+    /// <summary>
     /// The outcome of a sign-in notification: <c language="text">notified</c>, <c language="text">skipped</c> or <c language="text">failed</c>.
     /// </summary>
     public const string SignInOutcomeAttribute = "cratis.authproxy.sign_in.outcome";
@@ -117,6 +127,23 @@ public static class WellKnownTelemetryNames
     /// The kind of strategy that resolved the tenant, in lowercase snake case. Never the tenant identifier itself.
     /// </summary>
     public const string TenantStrategyAttribute = "cratis.authproxy.tenant.strategy";
+
+    /// <summary>
+    /// The state of the rehearsal selection operator lock after a change: <c language="text">open</c> or <c language="text">closed</c>.
+    /// </summary>
+    public const string RehearsalSelectionLockStateAttribute = "cratis.authproxy.rehearsals.selection.lock.state";
+
+    /// <summary>
+    /// Where the state of the rehearsal selection operator lock comes from: <c language="text">configured</c>,
+    /// <c language="text">live</c> or <c language="text">fallback</c>.
+    /// </summary>
+    public const string RehearsalSelectionLockSourceAttribute = "cratis.authproxy.rehearsals.selection.lock.source";
+
+    /// <summary>
+    /// What was done with a poll of the live rehearsal selection source: <c language="text">updated</c>,
+    /// <c language="text">not_modified</c>, <c language="text">older_version</c>, <c language="text">malformed</c> or <c language="text">failed</c>.
+    /// </summary>
+    public const string RehearsalSelectionSourceOutcomeAttribute = "cratis.authproxy.rehearsals.selection.source.outcome";
 
     /// <summary>
     /// The standard OpenTelemetry attribute for the type of error, here the forwarder error in lowercase snake case.

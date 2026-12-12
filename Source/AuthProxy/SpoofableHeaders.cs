@@ -30,6 +30,11 @@ namespace Cratis.AuthProxy;
 /// spellings are treated as hyphenated names because some backends map both spellings to the same variable.
 /// Routing headers remain available for service selection.
 /// </para>
+/// <para>
+/// The rehearsal, branch and availability override headers are removed as well: the rehearsal and the overrides
+/// reach a service only when AuthProxy wrote them from a confirmed selection or a credential, and the branch is never
+/// selectable from outside.
+/// </para>
 /// </remarks>
 static class SpoofableHeaders
 {
@@ -39,7 +44,8 @@ static class SpoofableHeaders
         "x-cratis-credential-kind", "x-cratis-credential-id", "x-cratis-issuer", "x-cratis-subject",
         "x-cratis-idp", "x-cratis-auth-time", "x-cratis-acr", "x-cratis-amr", "x-cratis-act",
         "x-cratis-grant-id", "x-cratis-policy-epoch", "x-cratis-sender-binding", "x-cratis-forwarded-token-sha256",
-        "x-cratis-assurance", "x-cratis-actor", "x-cratis-dpop-result"
+        "x-cratis-assurance", "x-cratis-actor", "x-cratis-dpop-result",
+        Headers.Rehearsal, Headers.Branch, Headers.AvailabilityOverrides, Headers.AvailabilityOverridePermission
     };
 
     /// <summary>

@@ -8,8 +8,9 @@ using System.Text;
 namespace Cratis.AuthProxy.Security.given;
 
 /// <summary>
-/// Independent host-side v1 verifier, adapted from Cratis/Arc@a8599847b0cf19a4dd5cb1a81f53dd5d2203f559,
+/// Independent host-side v1 and v3 verifier, adapted from Cratis/Arc@a8599847b0cf19a4dd5cb1a81f53dd5d2203f559,
 /// Source/DotNET/Specs.Shared/ForwardedIdentityForSpecs.cs and Arc.Core/Identity/ForwardedIdentityCanonicalization.cs.
+/// v3 is v1 with its own domain line and the rehearsal, availability overrides and override permission covered.
 /// Does not call AuthProxy's canonicalizer or signer.
 /// </summary>
 public static class ForwardedIdentityVerifier
@@ -24,7 +25,7 @@ public static class ForwardedIdentityVerifier
     {
         if (!observed.Headers.TryGetValue("x-cratis-forwarded-identity-signature", out var signatures) || signatures.Length != 1) return false;
         var parts = signatures[0].Split('.');
-        if (parts.Length != 5 || parts[0] != "v1" || parts[1] != keyId || parts[3].Length != 43 || parts[4].Length != 43 ||
+        if (parts.Length != 5 || parts[0] is not ("v1" or "v3") || parts[1] != keyId || parts[3].Length != 43 || parts[4].Length != 43 ||
             !long.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var timestamp) ||
             Math.Abs(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - timestamp) > 60)
         {
@@ -40,11 +41,12 @@ public static class ForwardedIdentityVerifier
             path[++index] = char.ToUpperInvariant(path[index]);
             path[++index] = char.ToUpperInvariant(path[index]);
         }
-        var covered = observed.Headers.Where(header => IsCovered(header.Key)).OrderBy(header => header.Key.ToLowerInvariant(), StringComparer.Ordinal).ToArray();
+        var version = parts[0];
+        var covered = observed.Headers.Where(header => IsCovered(header.Key) || (version == "v3" && IsRehearsalHeader(header.Key))).OrderBy(header => header.Key.ToLowerInvariant(), StringComparer.Ordinal).ToArray();
         if (covered.Length > 64 || covered.Any(header => header.Value.Length != 1)) return false;
         if (new[] { "x-ms-client-principal", "x-ms-client-principal-id", "x-ms-client-principal-name" }.Any(name => !observed.Headers.TryGetValue(name, out var values) || values.Length != 1 || string.IsNullOrWhiteSpace(values[0]))) return false;
 
-        var canonical = new StringBuilder("Cratis.AuthProxy.ForwardedIdentity.v1\n");
+        var canonical = new StringBuilder($"Cratis.AuthProxy.ForwardedIdentity.{version}\n");
         foreach (var value in new[] { audience, keyId, parts[2], parts[3], observed.Method, new string(path), covered.Length.ToString(CultureInfo.InvariantCulture) }) canonical.Append(Frame(value));
         foreach (var header in covered)
         {
@@ -59,6 +61,9 @@ public static class ForwardedIdentityVerifier
     }
 
     static string Frame(string value) => $"{Encoding.UTF8.GetByteCount(value).ToString(CultureInfo.InvariantCulture)}:{value}\n";
+
+    static bool IsRehearsalHeader(string name) =>
+        new[] { "x-cratis-rehearsal", "x-cratis-availability-overrides", "x-cratis-availability-override-permission" }.Contains(name, StringComparer.OrdinalIgnoreCase);
 
     static bool IsCovered(string name) =>
         name.StartsWith("x-ms-client-principal", StringComparison.OrdinalIgnoreCase) ||

@@ -13,7 +13,8 @@ internal static class ForwardedIdentityTenantHeader
     [
         "Authorization", "DPoP", "Cookie", "Host", "Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization",
         "TE", "Trailer", "Transfer-Encoding", "Upgrade", "Expect", "Forwarded", "Proxy-Connection",
-        Headers.TokenClientId, Headers.TokenScope, Headers.ServiceId, Headers.LegacyServiceId, Headers.LegacyTenantId
+        Headers.TokenClientId, Headers.TokenScope, Headers.ServiceId, Headers.LegacyServiceId, Headers.LegacyTenantId,
+        Headers.Rehearsal, Headers.Branch, Headers.AvailabilityOverrides, Headers.AvailabilityOverridePermission
     ];
     static readonly string[] _reservedPrefixes = [Headers.PrincipalPrefix, Headers.OnBehalfPrefix, Headers.SignInCallbackPrefix, "X-Forwarded-", "Content-"];
 

@@ -26,4 +26,11 @@ public sealed record OnBehalfSession(
     string Subject,
     string Issue,
     DateTimeOffset StartedAt,
-    DateTimeOffset ExpiresAt);
+    DateTimeOffset ExpiresAt)
+{
+    /// <summary>
+    /// Gets the rehearsal the session is pinned to, or <see langword="null"/> for production. It is the rehearsal the
+    /// actor had selected when the session started, and it does not change for the life of the session, like the tenant.
+    /// </summary>
+    public string? Rehearsal { get; init; }
+}

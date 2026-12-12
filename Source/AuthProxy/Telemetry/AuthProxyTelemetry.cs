@@ -54,6 +54,16 @@ static class AuthProxyTelemetry
         unit: "{error}",
         description: "Requests that could not be forwarded to a service, by error type.");
 
+    static readonly Counter<long> _rehearsalSelectionLockChanges = _meter.CreateCounter<long>(
+        WellKnownTelemetryNames.RehearsalSelectionLockChangesMetric,
+        unit: "{change}",
+        description: "Changes of the rehearsal selection operator lock, by the new state and where it comes from.");
+
+    static readonly Counter<long> _rehearsalSelectionSourcePolls = _meter.CreateCounter<long>(
+        WellKnownTelemetryNames.RehearsalSelectionSourcePollsMetric,
+        unit: "{poll}",
+        description: "Polls of the live rehearsal selection source, by outcome.");
+
     /// <summary>
     /// Starts an internal span in the AuthProxy scope.
     /// </summary>
@@ -140,6 +150,24 @@ static class AuthProxyTelemetry
     /// <param name="error">The forwarder error.</param>
     public static void UpstreamFailed(Enum error) =>
         _upstreamErrors.Add(1, new KeyValuePair<string, object?>(WellKnownTelemetryNames.ErrorTypeAttribute, Name(error)));
+
+    /// <summary>
+    /// Records a change of the rehearsal selection operator lock.
+    /// </summary>
+    /// <param name="open">Whether the lock is now open.</param>
+    /// <param name="source">Where the new state comes from.</param>
+    public static void RehearsalSelectionLockChanged(bool open, Enum source) =>
+        _rehearsalSelectionLockChanges.Add(
+            1,
+            new KeyValuePair<string, object?>(WellKnownTelemetryNames.RehearsalSelectionLockStateAttribute, open ? "open" : "closed"),
+            new KeyValuePair<string, object?>(WellKnownTelemetryNames.RehearsalSelectionLockSourceAttribute, Name(source)));
+
+    /// <summary>
+    /// Records a poll of the live rehearsal selection source.
+    /// </summary>
+    /// <param name="outcome">What was done with the answer.</param>
+    public static void RehearsalSelectionSourcePolled(Enum outcome) =>
+        _rehearsalSelectionSourcePolls.Add(1, new KeyValuePair<string, object?>(WellKnownTelemetryNames.RehearsalSelectionSourceOutcomeAttribute, Name(outcome)));
 
     static string Name(Enum value) => EnumNames.GetOrAdd(value, ToSnakeCase);
 

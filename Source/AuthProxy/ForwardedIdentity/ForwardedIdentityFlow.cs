@@ -34,5 +34,8 @@ public enum ForwardedIdentityFlow
     LinkExchange = 8,
 
     /// <summary>Sign-in notification, reported for transport only; body identity uses the flow's own attestation, not the header envelope.</summary>
-    SignInNotification = 9
+    SignInNotification = 9,
+
+    /// <summary>Rehearsal confirmation calls to the confirming service's <c language="text">/.cratis/rehearsals/selectable</c>.</summary>
+    RehearsalSelection = 10
 }

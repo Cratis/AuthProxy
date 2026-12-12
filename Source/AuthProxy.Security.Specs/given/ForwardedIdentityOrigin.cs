@@ -48,6 +48,9 @@ public sealed class ForwardedIdentityOrigin : IAsyncDisposable
     /// <summary>Gets or sets an optional redirect response for identity or tenant endpoints.</summary>
     public string? RedirectTo { get; set; }
 
+    /// <summary>Gets or sets what the origin answers at the rehearsal confirmation endpoint.</summary>
+    public string RehearsalsSelectable { get; set; } = /*lang=json,strict*/ """{"rehearsals":["Staging"],"overridePermission":"narrow"}""";
+
     /// <summary>Starts a verifier-backed origin.</summary>
     /// <param name="audience">The receiver audience.</param>
     /// <param name="keyId">The receiver key identifier.</param>
@@ -80,6 +83,12 @@ public sealed class ForwardedIdentityOrigin : IAsyncDisposable
             if (hasIdentity && !verified)
             {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+            if (context.Request.Path.Value!.EndsWith(WellKnownPaths.RehearsalsSelectable, StringComparison.Ordinal))
+            {
+                context.Response.ContentType = "application/json";
+                await context.Response.WriteAsync(origin.RehearsalsSelectable);
                 return;
             }
             if (context.Request.Path.Value!.EndsWith(WellKnownPaths.IdentityDetails, StringComparison.Ordinal) || context.Request.Path == "/tenants")

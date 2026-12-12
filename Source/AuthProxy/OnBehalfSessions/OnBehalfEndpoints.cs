@@ -28,7 +28,6 @@ public static class OnBehalfEndpoints
 {
     const string StartSegment = "/start";
     const string EndSegment = "/end";
-    const string SecFetchSite = "Sec-Fetch-Site";
 
     static readonly Dictionary<OnBehalfStartStatus, (int StatusCode, string Error)> _startRefusals = new()
     {
@@ -85,7 +84,7 @@ public static class OnBehalfEndpoints
 
     static async Task Start(HttpContext context, IOnBehalfSessions sessions)
     {
-        if (IsCrossOrigin(context.Request))
+        if (CrossOriginRequests.IsCrossOrigin(context.Request))
         {
             await Refuse(context, StatusCodes.Status403Forbidden, "same-origin-required");
             return;
@@ -134,6 +133,7 @@ public static class OnBehalfEndpoints
         {
             sessionId = session.SessionId,
             tenant = session.Tenant,
+            rehearsal = session.Rehearsal,
             subject = session.Subject,
             issue = session.Issue,
             startedAt = session.StartedAt,
@@ -171,6 +171,7 @@ public static class OnBehalfEndpoints
                 {
                     sessionId = active.Session.SessionId,
                     tenant = active.Session.Tenant,
+                    rehearsal = active.Session.Rehearsal,
                     subject = active.Session.Subject,
                     issue = active.Session.Issue,
                     startedAt = active.Session.StartedAt,
@@ -199,41 +200,17 @@ public static class OnBehalfEndpoints
         }
     }
 
-    static bool IsCrossOrigin(HttpRequest request)
-    {
-        var site = request.Headers[SecFetchSite].ToString();
-        if (IsForeignSite(site))
-        {
-            return true;
-        }
-
-        var origin = request.Headers.Origin.ToString();
-        return origin.Length > 0 && !IsOwnOrigin(request, origin);
-    }
-
     static bool IsReadMethod(string method) => HttpMethods.IsGet(method) || HttpMethods.IsHead(method);
 
     static bool CanEnd(HttpRequest request)
     {
-        if (IsCrossOrigin(request))
+        if (CrossOriginRequests.IsCrossOrigin(request))
         {
             return false;
         }
 
-        return IsSameOrigin(request) || request.HasJsonContentType();
+        return CrossOriginRequests.IsSameOrigin(request) || request.HasJsonContentType();
     }
-
-    static bool IsForeignSite(string site) =>
-        site.Length > 0
-        && !string.Equals(site, "same-origin", StringComparison.OrdinalIgnoreCase)
-        && !string.Equals(site, "none", StringComparison.OrdinalIgnoreCase);
-
-    static bool IsSameOrigin(HttpRequest request) =>
-        string.Equals(request.Headers[SecFetchSite].ToString(), "same-origin", StringComparison.OrdinalIgnoreCase)
-        || (request.Headers.Origin.ToString() is { Length: > 0 } origin && IsOwnOrigin(request, origin));
-
-    static bool IsOwnOrigin(HttpRequest request, string origin) =>
-        string.Equals(origin, $"{request.Scheme}://{request.Host.Value}", StringComparison.OrdinalIgnoreCase);
 
     static Task Refuse(HttpContext context, int statusCode, string error)
     {

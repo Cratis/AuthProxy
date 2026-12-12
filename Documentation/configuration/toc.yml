@@ -25,6 +25,8 @@
   href: tenancy.md
 - name: Tenant Selection Page
   href: tenant-selection.md
+- name: Rehearsals
+  href: rehearsals.md
 - name: Logout
   href: logout.md
 - name: Credential Linking
