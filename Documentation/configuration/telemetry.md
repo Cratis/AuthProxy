@@ -45,6 +45,7 @@ request is one trace from the caller to your application. The W3C `baggage` head
 |------|--------|
 | `cratis.authproxy.sign_in.notify` | Telling the application a sign-in completed. |
 | `cratis.authproxy.identity.resolve` | Resolving the identity details of a signed-in caller (`/.cratis/me`). |
+| `cratis.authproxy.identity.role_authority` | One call to one of a service's [role authorities](services.md#role-authorities). Tagged with `cratis.authproxy.identity.role_authority.service`, `.name`, `.mode` (`required` or `best_effort`), `.outcome` (the bounded reason, `verified` for a positive answer) and `.roles` (how many roles it contributed). The roles themselves are never recorded. |
 | `cratis.authproxy.tenant.resolve` | Resolving the tenant of a request. |
 | `cratis.authproxy.invite.exchange` | Exchanging an invitation for a completed sign-in. |
 | `cratis.authproxy.bearer.validate` | Validating the access token presented on a bearer route. |

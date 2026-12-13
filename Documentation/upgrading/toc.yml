@@ -10,3 +10,5 @@
   href: selected-tenant-and-upstream-headers.md
 - name: Sessions record the sign-in provider
   href: sessions-record-the-sign-in-provider.md
+- name: Role authorities
+  href: role-authorities.md

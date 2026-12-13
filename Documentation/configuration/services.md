@@ -55,6 +55,8 @@ Services are configured under `Cratis:AuthProxy:Services`, keyed by a friendly n
 | `ResolveIdentityDetails` | `bool?` | `true` when Backend is set | Whether to call `/.cratis/me` on this service **at all**. See [Identity enrichment](#identity-enrichment). |
 | `IdentityVerification` | `Required` \| `BestEffort` | `Required` | What that call's answer **means**. `Required` fails closed; `BestEffort` is the explicit opt-in for an endpoint that only enriches. See [Identity enrichment](#identity-enrichment). |
 | `IdentityVerificationTimeout` | `TimeSpan` | `00:00:10` under `Required` (the default), unbounded under `BestEffort` | How long to wait for the answer. Zero or negative leaves the wait unbounded. See [Two settings, two questions](#two-settings-two-questions). |
+| `RoleAuthorities` | `RoleAuthorityConfig[]` | `[]` | Endpoints asked, in order and after the service's own `/.cratis/me`, which roles the caller has for this service. See [Role authorities](#role-authorities). |
+| `TrustServiceRoles` | `bool` | `false` | Forward the `roles` this service's own `/.cratis/me` answers back to this service. See [Trusting a service's own roles](#trusting-a-services-own-roles). |
 | `ActivityTimeout` | `TimeSpan` | The root `ActivityTimeout`, then `00:05:00` | How long a request proxied to this service may sit idle before AuthProxy cancels it. See [Timeouts and streaming](#timeouts-and-streaming). |
 | `AnonymousPaths` | `string[]` | `[]` | Path prefixes on this service served to unauthenticated callers. See [Anonymous paths](#anonymous-paths). |
 | `PassCallerAuthorizationPaths` | `string[]` | `[]` | Anonymous paths that forward the caller's `Authorization` header unchanged. Each must also be in `AnonymousPaths`. See [Passing the caller's Authorization header](#passing-the-callers-authorization-header). |
@@ -713,10 +715,12 @@ The response decides admission (its `isAuthorized` verdict) and supplies `detail
 merges into the readable `.cratis-identity` cookie (unless `Session:EmitIdentityDetailsCookie` is `false`) so a frontend can render the signed-in user without a
 round-trip. See [The two identity cookies](authentication.md#the-two-identity-cookies).
 
-The response is **not** forwarded to backends. The `x-ms-client-principal` header is built only from the
-authenticated session — the identity provider's claims plus the `anonymous` and `authenticated` roles.
+The response is **not** forwarded to backends. The `x-ms-client-principal` header is built from the
+authenticated session — the identity provider's claims plus the `anonymous` and `authenticated` roles — and,
+for a service with [role authorities](#role-authorities), the roles those authorities grant.
 A `roles` field in the `/.cratis/me` response is ignored, so a service cannot assert roles that other
-services would then trust. To gate UI on roles the application decides itself, have the frontend read the
+services would then trust; a service can opt in to having its own answer's roles forwarded back to itself with
+[`TrustServiceRoles`](#trusting-a-services-own-roles). To gate UI on roles the application decides itself, have the frontend read the
 application's own `/.cratis/me`, which AuthProxy passes through to it; Arc's identity provider does this.
 
 What exactly your service receives — the four identity headers, the guarantee that every value is
@@ -909,6 +913,117 @@ demanded for it and the application stays responsible for authorizing it, exactl
 says. AuthProxy's own sign-in, invite and registration surfaces are also exempt, because they are answered
 by the proxy and never forwarded to a service; a signed-in caller with no organization has to be able to
 reach the provider-selection page.
+
+---
+
+## Role authorities
+
+A role authority is an endpoint that tells AuthProxy which roles a caller has for one service, such as the
+access-control endpoint Cratis Identity serves for the product behind the service (`/.cratis/access/{product}/me`).
+AuthProxy adds those roles to the roles the session already carries — the identity provider's roles, such as
+GitHub organization and team roles or OpenID Connect role claims, plus `anonymous` and `authenticated` — and
+forwards the union in `x-ms-client-principal` (`userRoles`) to **that service only**. Arc turns every `userRoles`
+entry into a role claim, so `[Roles]` on a command or query sees them. The provider's roles are never replaced.
+
+```json
+{
+  "Cratis": {
+    "AuthProxy": {
+      "Services": {
+        "main": {
+          "Backend": { "BaseUrl": "http://main:8080" },
+          "RoleAuthorities": [
+            {
+              "Name": "identity",
+              "Url": "https://identity.example.com/.cratis/access/7c4d2a1e-3f60-4b8e-9b51-2f0c8d6a9e13/me",
+              "IdentityVerification": "BestEffort",
+              "Timeout": "00:00:05"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
+```
+
+Without `RoleAuthorities` nothing changes: the forwarded roles are exactly the session's, as before.
+
+### RoleAuthorityConfig properties
+
+| Property | Type | Default | Description |
+|----------|------|---------|-------------|
+| `Name` | `string` | — | Names the authority in logs and telemetry. 1–64 letters, digits, periods, underscores or hyphens, unique within the service regardless of casing. |
+| `Url` | `string` | — | The absolute address AuthProxy asks with `GET`. Must be HTTPS, except for a loopback address or under the `LocalDevelopment` profile. No credentials or fragment. |
+| `IdentityVerification` | `BestEffort` \| `Required` | `BestEffort` | What the answer is worth. See [What an answer does](#what-an-answer-does). |
+| `Timeout` | `TimeSpan` | `00:00:10` | How long to wait for the answer. Zero or negative leaves the wait unbounded. |
+| `ForwardedIdentity` | `ForwardedIdentitySigning` | `null` | Signs the call with the authority's own settings, as [forwarded identity signing](forwarded-identity-signing.md) describes for a service. The authority never borrows the service's settings, and AuthProxy refuses to start when it reuses the secret of a service. Leave unset to send the call unsigned. |
+
+AuthProxy validates every authority at startup and refuses to start with a relative or credential-carrying
+address, plain HTTP to another host outside local development, a duplicate or unusable name, or unusable signing
+settings.
+
+### What AuthProxy sends
+
+An authority is asked the way a service's own `/.cratis/me` is: the same `x-ms-client-principal`,
+`x-ms-client-principal-id`, `x-ms-client-principal-idp` and `x-ms-client-principal-name` headers, the tenant in
+`x-cratis-tenant-id` and `Tenant-ID`, and during an [on-behalf session](on-behalf-sessions.md) the represented
+user, with the actor and an assertion bound to the authority's own address. It answers the identity envelope a
+service answers, and AuthProxy reads its `roles`:
+
+```json
+{ "isAuthenticated": true, "isAuthorized": true, "roles": ["Maintainer"], "details": {} }
+```
+
+Only strings count as roles. An entry that is not a string, is blank, starts or ends with whitespace, contains a
+control character or is longer than 128 characters is left out. One answer contributes at most 100 roles and one
+service at most 200 across its authorities. AuthProxy logs a warning whenever it leaves a role out.
+
+### When authorities are asked
+
+- **Browser sessions.** Whenever AuthProxy resolves a caller's identity, it asks every service's `/.cratis/me`
+  first and then each service's authorities, in the order they are listed. A request that resolves no tenant
+  is not resolved at all, so it carries no authority roles.
+- **Bearer routes.** A request on one of the service's [bearer routes](#bearer-routes) asks the service's
+  authorities too — never the service's own `/.cratis/me` — about the token's subject and tenant. AuthProxy
+  also sends `x-cratis-client-id` with the client the token was issued to (its `azp`, or failing that its
+  `client_id`), so an authority can grant roles to a machine client. A token's own role claims are still
+  dropped; only the authorities add roles. The answer is remembered per issuer, subject, tenant, service and
+  client for `Session:IdentityRevalidationInterval`.
+
+### What an answer does
+
+| Mode | Admits | Contributes roles |
+|------|--------|-------------------|
+| `BestEffort` (default) | Always: the authority never refuses a caller. | From an answer with a positive verdict, or with no verdict at all. A `403`, a negative verdict, a failure or an unreadable answer contributes none. |
+| `Required` | Only an explicit positive (`isAuthorized: true`), exactly as a `Required` service's `/.cratis/me`. A `403` or `isAuthorized: false` refuses with `403`; an unreachable or failing authority refuses with `503`, the way an unavailable service does. | From the positive answer. |
+
+On a bearer route a refusal from a `Required` authority answers `403` with `{"error":"forbidden"}`, or `503` with
+`{"error":"service_unavailable"}` when the authority could not be asked.
+
+### How long roles are remembered
+
+The roles are remembered **on the server**, per account, tenant and service, for
+`Session:IdentityRevalidationInterval` (ten minutes by default), and they are never written to the readable
+`.cratis-identity` cookie. The [sealed authorization record](authentication.md#the-two-identity-cookies) carries a
+digest of them instead. A request presenting that record is forwarded with the remembered roles only while the
+server still holds roles that match the digest. When they are gone — a restart, another replica, an eviction — or
+differ, AuthProxy resolves the caller again and asks the authorities, rather than forwarding fewer roles.
+
+That makes `Session:IdentityRevalidationInterval` the **revocation latency**: a role withdrawn at the authority
+can keep being forwarded for up to that long. Set it to zero to ask the authorities on every request. Roles
+resolved during an on-behalf session are not remembered at all.
+
+### Trusting a service's own roles
+
+A service's own `/.cratis/me` answer never grants a role by default. Set `TrustServiceRoles: true` on a service
+to forward the `roles` that service answers back to the same service, alongside its authorities' roles. They are
+never forwarded to another service.
+
+### Telemetry
+
+Every call to an authority is its own `cratis.authproxy.identity.role_authority` span. See
+[Telemetry](telemetry.md#spans) for its attributes.
 
 ---
 
