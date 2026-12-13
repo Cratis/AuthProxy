@@ -48,6 +48,12 @@ sealed class AuthProxyConfigAnnotation : IResourceAnnotation
     /// </summary>
     public Dictionary<string, int> ServiceRequiredClaimCounts { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Gets the number of role authorities registered per service key, so that repeated calls append in call order
+    /// rather than overwrite the indices an earlier call already wrote.
+    /// </summary>
+    public Dictionary<string, int> ServiceRoleAuthorityCounts { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Gets the backend resource registered for each service.</summary>
     public Dictionary<string, IResource> ServiceBackends { get; } = new(StringComparer.Ordinal);
 

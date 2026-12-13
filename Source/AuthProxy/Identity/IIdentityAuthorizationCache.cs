@@ -33,6 +33,20 @@ public interface IIdentityAuthorizationCache
     void Record(HttpContext context, ClientPrincipal principal, string tenantId, IReadOnlyCollection<string> verifiedRequiredServices);
 
     /// <summary>
+    /// Records authorization, the Required verifiers that established it, and the digest of the roles resolved with it.
+    /// </summary>
+    /// <param name="context">The current response context.</param>
+    /// <param name="principal">The authorized principal.</param>
+    /// <param name="tenantId">The tenant the principal was authorized in.</param>
+    /// <param name="verifiedRequiredServices">The Required services and role authorities that verified this caller.</param>
+    /// <param name="rolesDigest">The digest of the roles the role sources added, or <see langword="null"/> when there are none.</param>
+    /// <remarks>
+    /// Only the digest is sealed. The roles themselves stay on the server, so neither the browser nor a stolen record
+    /// can carry them.
+    /// </remarks>
+    void Record(HttpContext context, ClientPrincipal principal, string tenantId, IReadOnlyCollection<string> verifiedRequiredServices, string? rolesDigest);
+
+    /// <summary>
     /// Determines whether the current request carries proof that this principal was already authorized in
     /// this tenant.
     /// </summary>
@@ -41,6 +55,17 @@ public interface IIdentityAuthorizationCache
     /// <param name="tenantId">The tenant to check.</param>
     /// <returns><see langword="true"/> when a valid, unexpired record for this principal and tenant is present; otherwise <see langword="false"/>.</returns>
     bool IsAuthorized(HttpContext context, ClientPrincipal principal, string tenantId);
+
+    /// <summary>
+    /// Determines whether the current request carries proof that this principal was already authorized in this tenant
+    /// together with exactly the given roles.
+    /// </summary>
+    /// <param name="context">The current <see cref="HttpContext"/>.</param>
+    /// <param name="principal">The principal whose validated canonical or legacy account binding is checked.</param>
+    /// <param name="tenantId">The tenant to check.</param>
+    /// <param name="rolesDigest">The digest of the roles remembered on the server, or <see langword="null"/> when there are none.</param>
+    /// <returns><see langword="true"/> when a valid record for this principal, tenant and roles digest is present; otherwise <see langword="false"/>.</returns>
+    bool IsAuthorized(HttpContext context, ClientPrincipal principal, string tenantId, string? rolesDigest);
 
     /// <summary>
     /// Clears any recorded authorization from the response.

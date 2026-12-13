@@ -77,6 +77,12 @@ public static class Headers
     public const string TokenClientId = "x-cratis-token-client-id";
 
     /// <summary>
+    /// The client a bearer token was issued to, sent only on AuthProxy's own call to a role authority for a request on a
+    /// bearer route, so the authority can add the roles of that machine client.
+    /// </summary>
+    public const string ClientId = "x-cratis-client-id";
+
+    /// <summary>
     /// The space-separated scopes granted to an access token, sent only for a request authenticated on a bearer
     /// route.
     /// </summary>

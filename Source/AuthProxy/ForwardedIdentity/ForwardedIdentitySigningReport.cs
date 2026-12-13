@@ -25,6 +25,7 @@ public static class ForwardedIdentitySigningReport
                 });
             }
             if (service.ParticipatesInIdentityResolution) rows.Add(Row(ForwardedIdentityFlow.IdentityDetails, name, service.ForwardedIdentity, service.Backend?.BaseUrl, config));
+            rows.AddRange(service.RoleAuthorities.Select(authority => Row(ForwardedIdentityFlow.RoleAuthority, $"{name}:{authority.Name}", authority.ForwardedIdentity, authority.Url, config)));
         }
         if (TenantSelectionMiddleware.TryGetSelectionOptions(config, out var selection)) rows.Add(Row(ForwardedIdentityFlow.TenantList, null, selection.ForwardedIdentity, selection.TenantsEndpoint, config));
         rows.AddRange(Callbacks(config));

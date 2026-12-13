@@ -139,7 +139,11 @@ public sealed class ForwardedIdentitySigner(IOptionsMonitor<C.AuthProxy> config,
         {
             return TenantSelectionMiddleware.TryGetSelectionOptions(configuration, out var selection) ? selection.ForwardedIdentity : null;
         }
-        return target.ServiceName is not null && configuration.Services.TryGetValue(target.ServiceName, out var service) ? service.ForwardedIdentity : null;
+        if (target.ServiceName is null || !configuration.Services.TryGetValue(target.ServiceName, out var service)) return null;
+        if (target.Flow != ForwardedIdentityFlow.RoleAuthority) return service.ForwardedIdentity;
+
+        // An authority is its own destination and never borrows the service's key.
+        return service.RoleAuthorities.FirstOrDefault(_ => string.Equals(_.Name, target.RoleAuthority, StringComparison.OrdinalIgnoreCase))?.ForwardedIdentity;
     }
 
     sealed record SigningInput(string Timestamp, string Nonce, byte[] Canonical);

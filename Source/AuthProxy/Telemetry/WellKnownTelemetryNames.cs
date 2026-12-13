@@ -34,6 +34,11 @@ public static class WellKnownTelemetryNames
     public const string IdentityResolveSpan = "cratis.authproxy.identity.resolve";
 
     /// <summary>
+    /// The span covering one call to one of a service's role authorities.
+    /// </summary>
+    public const string RoleAuthorityCallSpan = "cratis.authproxy.identity.role_authority";
+
+    /// <summary>
     /// The span covering the resolution of the tenant of a request.
     /// </summary>
     public const string TenantResolveSpan = "cratis.authproxy.tenant.resolve";
@@ -107,6 +112,31 @@ public static class WellKnownTelemetryNames
     /// The result of an identity result-cache lookup: <c language="text">hit</c> or <c language="text">miss</c>.
     /// </summary>
     public const string IdentityCacheResultAttribute = "cratis.authproxy.identity.cache.result";
+
+    /// <summary>
+    /// The configured name of the role authority a call was made to.
+    /// </summary>
+    public const string RoleAuthorityNameAttribute = "cratis.authproxy.identity.role_authority.name";
+
+    /// <summary>
+    /// The configured name of the service whose role authority was called.
+    /// </summary>
+    public const string RoleAuthorityServiceAttribute = "cratis.authproxy.identity.role_authority.service";
+
+    /// <summary>
+    /// What a role authority's answer is worth: <c language="text">required</c> or <c language="text">best_effort</c>.
+    /// </summary>
+    public const string RoleAuthorityModeAttribute = "cratis.authproxy.identity.role_authority.mode";
+
+    /// <summary>
+    /// The bounded reason that explains a role authority's answer, in lowercase snake case (<c language="text">verified</c> when it admitted).
+    /// </summary>
+    public const string RoleAuthorityOutcomeAttribute = "cratis.authproxy.identity.role_authority.outcome";
+
+    /// <summary>
+    /// The number of roles a role authority contributed.
+    /// </summary>
+    public const string RoleAuthorityRolesAttribute = "cratis.authproxy.identity.role_authority.roles";
 
     /// <summary>
     /// The outcome of a bearer token validation, in lowercase snake case.

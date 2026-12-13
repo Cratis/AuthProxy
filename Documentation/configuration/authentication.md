@@ -760,8 +760,8 @@ implementation detail:
 
 | Cookie | Readable by script | Contents | Role |
 |--------|--------------------|----------|------|
-| `.cratis-identity` | Yes | Base64 JSON: the user id and name, the session's roles (the provider's roles plus `anonymous` and `authenticated`) and the `details` merged from the services' `/.cratis/me` answers. Roles a service answers are not included | Lets a frontend render the signed-in user without a round-trip. **Never** treated by AuthProxy as evidence of anything. |
-| `.cratis-identity-authorization` | No (`HttpOnly`) | A sealed, unforgeable record | Carries the authorization decision that is allowed to skip the `/.cratis/me` call on later requests. |
+| `.cratis-identity` | Yes | Base64 JSON: the user id and name, the session's roles (the provider's roles plus `anonymous` and `authenticated`) and the `details` merged from the services' `/.cratis/me` answers. Roles a service answers are not included, and neither are the roles [role authorities](services.md#role-authorities) grant | Lets a frontend render the signed-in user without a round-trip. **Never** treated by AuthProxy as evidence of anything. |
+| `.cratis-identity-authorization` | No (`HttpOnly`) | A sealed, unforgeable record, with a digest of the roles [role authorities](services.md#role-authorities) granted | Carries the authorization decision that is allowed to skip the `/.cratis/me` call on later requests. The roles themselves stay on the server. |
 
 Because `.cratis-identity` is deliberately script-readable, anything a client can write must not decide
 authorization — so the decision lives in the sealed cookie instead. It is protected with ASP.NET data
@@ -1072,7 +1072,7 @@ A request accepted on a bearer route is forwarded to the service backend with th
 
 | Header | Value |
 |--------|-------|
-| `x-ms-client-principal` | The principal: `identityProvider` from the route's `IdentityProvider`, `userId` from `sub`, `userDetails` from `preferred_username`, else `name`, else `sub`, roles `anonymous` and `authenticated`, and the token's claims — after the route's `ClaimMappings` have applied. |
+| `x-ms-client-principal` | The principal: `identityProvider` from the route's `IdentityProvider`, `userId` from `sub`, `userDetails` from `preferred_username`, else `name`, else `sub`, roles `anonymous` and `authenticated` plus any the service's [role authorities](services.md#role-authorities) grant, and the token's claims — after the route's `ClaimMappings` have applied. |
 | `x-ms-client-principal-id`, `x-ms-client-principal-name` | As for a browser session, from the same principal. |
 | `Tenant-ID` | The tenant from the token. |
 | `x-cratis-token-scope` | The granted scopes, space-separated. |
@@ -1091,7 +1091,9 @@ configured audiences match, AuthProxy chooses the ordinal-first match, independe
 token order. Trailing slashes remain significant. With forwarded-identity signing enabled this claim is
 covered by the signed principal; it is distinct from the signing envelope's backend audience.
 A token cannot supply any `urn:cratis:bearer:` or `urn:cratis:identity:`
-claim, and role claims in the token are not forwarded: a token never grants a role.
+claim, and role claims in the token are not forwarded: a token never grants a role. When the route's service
+has [role authorities](services.md#role-authorities), AuthProxy asks them about the token's subject and adds the
+roles they grant; the token itself still grants none.
 
 Every inbound copy of these headers is removed on every route, bearer or not. The `Cookie` header is not
 forwarded on a bearer route, and neither is `Authorization` unless the route sets `ForwardAuthorizationHeader`.

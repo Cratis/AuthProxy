@@ -23,6 +23,15 @@ public record IdentityVerificationOutcome(
     JsonObject Details)
 {
     /// <summary>
+    /// Gets the roles the answer named, already bounded and cleaned. Empty when the answer named none or could not be read.
+    /// </summary>
+    /// <remarks>
+    /// Read from every answer, but only worth anything where the deployment says so: a role authority's roles, and a
+    /// service's own only under <see cref="Configuration.Service.TrustServiceRoles"/>.
+    /// </remarks>
+    public IReadOnlyList<string> Roles { get; init; } = [];
+
+    /// <summary>
     /// Creates an outcome for a service that answered an unambiguous positive verdict.
     /// </summary>
     /// <param name="details">The identity details the service supplied.</param>

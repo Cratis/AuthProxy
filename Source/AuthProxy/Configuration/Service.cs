@@ -289,6 +289,27 @@ public class Service
     public bool ParticipatesInIdentityResolution => Backend is not null && (ResolveIdentityDetails ?? true);
 
     /// <summary>
+    /// Gets or sets the endpoints that contribute roles to this service's callers, asked in order after the service's own
+    /// <c language="text">/.cratis/me</c>. Empty by default, which leaves the forwarded roles exactly as the session carries them.
+    /// </summary>
+    /// <remarks>
+    /// The roles the authorities answer are added to the session's own roles and forwarded to this service only. They
+    /// are asked for browser sessions and for requests on this service's bearer routes.
+    /// </remarks>
+    public IList<RoleAuthority> RoleAuthorities { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the <c language="text">roles</c> this service's own <c language="text">/.cratis/me</c>
+    /// answers are forwarded back to it. Defaults to <see langword="false"/>: a service's answer never grants a role.
+    /// </summary>
+    public bool TrustServiceRoles { get; set; }
+
+    /// <summary>
+    /// Gets a value indicating whether anything besides the session contributes roles to this service's callers.
+    /// </summary>
+    public bool HasRoleSources => RoleAuthorities.Count > 0 || (TrustServiceRoles && ParticipatesInIdentityResolution);
+
+    /// <summary>
     /// Gets or sets the access token AuthProxy obtains for the signed-in user and forwards to this service's
     /// backend as <c language="text">Authorization: Bearer</c>. When absent, no user token is forwarded.
     /// </summary>

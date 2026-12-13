@@ -143,6 +143,23 @@ call to preserve the default behavior, where the authenticated session remains a
 See [Identity verification](../configuration/services.md#identity-enrichment) for the denial matrix
 and the direct configuration equivalent.
 
+### Role authorities
+
+`WithRoleAuthority` adds an endpoint AuthProxy asks which roles the caller has for a service, such as a Cratis
+Identity host's access-control endpoint for the product behind the service. Authorities are asked in the order
+they are added, and their roles are forwarded to that service only:
+
+```csharp
+authproxy
+    .WithBackend("main", api)
+    .WithRoleAuthority("main", "identity", identity, "/.cratis/access/7c4d2a1e-3f60-4b8e-9b51-2f0c8d6a9e13/me");
+```
+
+An authority only contributes roles unless you pass `IdentityVerificationMode.Required`, which makes its answer a
+decision the way a `Required` service's `/.cratis/me` is. An overload takes an absolute URL instead of a resource.
+See [Role authorities](../configuration/services.md#role-authorities) for what is sent, what each answer does and
+how long roles are remembered.
+
 ### Readable identity cookie
 
 ```csharp

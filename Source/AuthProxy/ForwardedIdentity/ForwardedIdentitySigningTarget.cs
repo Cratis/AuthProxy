@@ -10,4 +10,9 @@ public sealed record ForwardedIdentitySigningTarget(ForwardedIdentityFlow Flow, 
 {
     /// <summary>The typed outbound-request target marker.</summary>
     public static readonly HttpRequestOptionsKey<ForwardedIdentitySigningTarget> OptionsKey = new("Cratis.AuthProxy.ForwardedIdentity.Target");
+
+    /// <summary>
+    /// Gets the name of the service's role authority the call is for, when the flow is <see cref="ForwardedIdentityFlow.RoleAuthority"/>.
+    /// </summary>
+    public string? RoleAuthority { get; init; }
 }

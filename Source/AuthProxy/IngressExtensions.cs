@@ -74,6 +74,7 @@ public static class IngressExtensions
         builder.Services.AddSingleton<IValidateOptions<C.Ingress>, TrustedProxyConfigurationValidator>();
         builder.Services.AddSingleton<IValidateOptions<C.Ingress>, DeniedPathConfigurationValidator>();
         builder.Services.AddSingleton<IValidateOptions<C.AuthProxy>, IdentityVerificationConfigurationValidator>();
+        builder.Services.AddSingleton<IValidateOptions<C.AuthProxy>, RoleAuthorityConfigurationValidator>();
         builder.Services.AddSingleton<IValidateOptions<C.AuthProxy>, ForwardedIdentitySigningConfigurationValidator>();
         builder.Services.AddSingleton<IValidateOptions<C.AuthProxy>, SessionConfigurationValidator>();
         builder.Services.AddSingleton<IValidateOptions<C.AuthProxy>, FreshAuthenticationConfigurationValidator>();

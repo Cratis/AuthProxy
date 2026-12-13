@@ -3,6 +3,7 @@
 
 using Cratis.AuthProxy.Authorization;
 using Cratis.AuthProxy.ForwardedIdentity;
+using Cratis.AuthProxy.Identity;
 using Cratis.AuthProxy.ReverseProxy;
 using Cratis.AuthProxy.Telemetry;
 using Microsoft.Extensions.Options;
@@ -29,12 +30,14 @@ namespace Cratis.AuthProxy.BearerRoutes;
 /// <param name="transformBuilder">The YARP transform builder.</param>
 /// <param name="config">The current configuration, including the backend's activity timeout.</param>
 /// <param name="logger">The logger.</param>
+/// <param name="roles">Asks the service's role authorities about the caller; without it no roles are added.</param>
 public sealed class BearerRouteForwarder(
     IHttpForwarder forwarder,
     IForwarderHttpClientFactory clientFactory,
     ITransformBuilder transformBuilder,
     IOptionsMonitor<C.AuthProxy> config,
-    ILogger<BearerRouteForwarder> logger) : IBearerRouteForwarder, IDisposable
+    ILogger<BearerRouteForwarder> logger,
+    BearerRouteRoles? roles = null) : IBearerRouteForwarder, IDisposable
 {
     readonly HttpTransformer _transformer = transformBuilder.Create(context =>
     {
@@ -63,6 +66,11 @@ public sealed class BearerRouteForwarder(
         {
             logger.ForwardingPathRefused(context.Request.Method, RequestPathRedaction.Redact(context.Request.Path), route.ServiceName);
             await UniformDenial.Write(context);
+            return;
+        }
+
+        if (identity is not null && !await AddAuthorityRoles(context, route, service, identity))
+        {
             return;
         }
 
@@ -102,4 +110,40 @@ public sealed class BearerRouteForwarder(
     static bool CanForward(HttpRequest request, C.Service service) =>
         !FreshAuthenticationPolicy.RefusesBearerRequest(request, service)
         && ForwardingPathPolicy.Evaluate(request, service, request.Path) == ForwardingPathRefusal.None;
+
+    /// <summary>
+    /// Adds the roles the service's role authorities grant the caller, or refuses the request when a Required one does not admit it.
+    /// </summary>
+    /// <param name="context">The current <see cref="HttpContext"/>.</param>
+    /// <param name="route">The route the request arrived on.</param>
+    /// <param name="service">The route's service.</param>
+    /// <param name="identity">What AuthProxy vouches for about the caller; its principal receives the roles.</param>
+    /// <returns><see langword="true"/> when the request may be forwarded; otherwise <see langword="false"/>, with the refusal written.</returns>
+    async Task<bool> AddAuthorityRoles(HttpContext context, ResolvedBearerRoute route, C.Service service, BearerForwardedIdentity identity)
+    {
+        if (roles is null || service.RoleAuthorities.Count == 0)
+        {
+            return true;
+        }
+
+        var answer = await roles.Resolve(context, route.ServiceName, service, identity);
+        if (answer.IsRefused)
+        {
+            logger.BearerRouteRoleAuthorityRefused(route.Prefix, route.ServiceName, answer.RefusedBy!, answer.Reason.ToString());
+            if (answer.Reason.IsUnavailable())
+            {
+                MachineResponse.Write(context, StatusCodes.Status503ServiceUnavailable, "service_unavailable");
+            }
+            else
+            {
+                MachineResponse.Write(context, StatusCodes.Status403Forbidden, "forbidden");
+            }
+
+            return false;
+        }
+
+        // The token's own roles were never forwarded; the authorities' are added to anonymous and authenticated.
+        identity.Principal.UserRoles = [.. identity.Principal.UserRoles.Concat(answer.Roles).Distinct(StringComparer.Ordinal)];
+        return true;
+    }
 }

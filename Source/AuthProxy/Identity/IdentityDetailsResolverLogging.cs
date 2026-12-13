@@ -38,6 +38,12 @@ internal static partial class IdentityDetailsResolverLogging
     [LoggerMessage(LogLevel.Warning, "Identity verification for service '{Service}' denied the request: {Reason}")]
     internal static partial void IdentityVerificationDenied(this ILogger logger, string service, IdentityVerificationReason reason);
 
+    [LoggerMessage(Message = "The identity answer from '{Service}' named {Count} roles that were not kept: a role must be a trimmed, printable string of at most 128 characters, and one answer contributes at most 100")]
+    internal static partial void AnsweredRolesIgnored(this ILogger logger, string service, int count, LogLevel level);
+
+    [LoggerMessage(LogLevel.Warning, "The roles for service '{Service}' were limited to {Maximum}; {Count} more were not forwarded")]
+    internal static partial void ServiceRolesLimited(this ILogger logger, string service, int maximum, int count);
+
     [LoggerMessage(LogLevel.Warning, "Identity resolution for user {UserId} did not get its turn within the configured verification budget")]
     internal static partial void IdentityResolutionQueueExhausted(this ILogger logger, string userId);
 
