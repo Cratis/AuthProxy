@@ -208,6 +208,32 @@ public static class ClientPrincipalExtensions
         };
     }
 
+    /// <summary>Adds roles to a copy of the outbound envelope.</summary>
+    /// <param name="principal">The envelope to add to.</param>
+    /// <param name="roles">The roles to add.</param>
+    /// <returns>A copy carrying the union of the envelope's roles and <paramref name="roles"/>, or the original when there is nothing to add.</returns>
+    /// <remarks>
+    /// Always a copy: the principal of an on-behalf session is shared by every request of the session, and the roles
+    /// added for one service must never reach another.
+    /// </remarks>
+    internal static ClientPrincipal WithAdditionalRoles(this ClientPrincipal principal, IReadOnlyCollection<string> roles)
+    {
+        if (roles.Count == 0)
+        {
+            return principal;
+        }
+
+        return new ClientPrincipal
+        {
+            IdentityProvider = principal.IdentityProvider,
+            UserId = principal.UserId,
+            UserDetails = principal.UserDetails,
+            UserRoles = principal.UserRoles.Concat(roles).Distinct(StringComparer.Ordinal).ToArray(),
+            Claims = principal.Claims,
+            AccountProvider = principal.AccountProvider
+        };
+    }
+
     static CanonicalIdentityResolution? ResolveCanonicalIdentity(HttpContext context, ClaimsPrincipal user, string? authenticationScheme) =>
         context.RequestServices is { } requestServices
             ? requestServices.GetService<ICanonicalIdentityResolver>()?.Resolve(user, authenticationScheme)

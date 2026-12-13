@@ -56,6 +56,9 @@ internal static partial class BearerRoutesLogging
     [LoggerMessage(LogLevel.Warning, "Bearer route '{Route}' of service '{Service}' requires HTTPS, but ingress trusts no proxies. With TLS terminated at ingress, all non-loopback HTTP bearer traffic is refused. Configure ingress trust or serve HTTPS directly.")]
     internal static partial void BearerRouteWithoutTrustedIngress(this ILogger logger, string route, string service);
 
+    [LoggerMessage(LogLevel.Warning, "Role authority '{Authority}' did not admit the caller of bearer route '{Route}' of service '{Service}': {Reason}")]
+    internal static partial void BearerRouteRoleAuthorityRefused(this ILogger logger, string route, string service, string authority, string reason);
+
     [LoggerMessage(LogLevel.Warning, "Forwarding bearer route '{Route}' of service '{Service}' failed ({Error}).")]
     internal static partial void BearerRouteForwardingFailed(this ILogger logger, Exception? exception, string route, string service, Yarp.ReverseProxy.Forwarder.ForwarderError error);
 }

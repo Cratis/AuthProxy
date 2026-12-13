@@ -72,6 +72,8 @@ public static class BearerRouteServiceCollectionExtensions
         builder.Services.AddSingleton<IBearerTokenIntrospector, BearerTokenIntrospector>();
         builder.Services.AddSingleton<IBearerIssuerMetadata, BearerIssuerMetadata>();
         builder.Services.AddSingleton<IBearerTokenValidator, BearerTokenValidator>();
+        builder.Services.AddMemoryCache();
+        builder.Services.AddSingleton<BearerRouteRoles>();
         builder.Services.AddSingleton<IBearerRouteForwarder, BearerRouteForwarder>();
         builder.Services.AddSingleton<IValidateOptions<C.AuthProxy>, BearerRouteConfigurationValidator>();
         builder.Services.AddHostedService<BearerRouteStartupReport>();

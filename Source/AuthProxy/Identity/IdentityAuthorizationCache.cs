@@ -87,7 +87,11 @@ public class IdentityAuthorizationCache(
     public void Record(HttpContext context, ClientPrincipal principal, string tenantId) => Record(context, principal, tenantId, []);
 
     /// <inheritdoc/>
-    public void Record(HttpContext context, ClientPrincipal principal, string tenantId, IReadOnlyCollection<string> verifiedRequiredServices)
+    public void Record(HttpContext context, ClientPrincipal principal, string tenantId, IReadOnlyCollection<string> verifiedRequiredServices) =>
+        Record(context, principal, tenantId, verifiedRequiredServices, null);
+
+    /// <inheritdoc/>
+    public void Record(HttpContext context, ClientPrincipal principal, string tenantId, IReadOnlyCollection<string> verifiedRequiredServices, string? rolesDigest)
     {
         if (!IdentityAccountBinding.TryCreate(principal, config.CurrentValue.Authentication.TotalProviderCount, out var account))
         {
@@ -107,7 +111,8 @@ public class IdentityAuthorizationCache(
             RequiredVerificationServices = verifiedRequiredServices.Order(StringComparer.Ordinal).ToArray(),
             ExpiresAt = expires.ToUnixTimeSeconds(),
             TenantId = tenantId,
-            Account = account
+            Account = account,
+            RolesDigest = rolesDigest
         });
 
         context.Response.Cookies.Append(Cookies.IdentityAuthorization, _protector.Protect(payload), new CookieOptions
@@ -121,7 +126,11 @@ public class IdentityAuthorizationCache(
     }
 
     /// <inheritdoc/>
-    public bool IsAuthorized(HttpContext context, ClientPrincipal principal, string tenantId)
+    public bool IsAuthorized(HttpContext context, ClientPrincipal principal, string tenantId) =>
+        IsAuthorized(context, principal, tenantId, null);
+
+    /// <inheritdoc/>
+    public bool IsAuthorized(HttpContext context, ClientPrincipal principal, string tenantId, string? rolesDigest)
     {
         if (!IdentityAccountBinding.TryCreate(principal, config.CurrentValue.Authentication.TotalProviderCount, out var account))
         {
@@ -139,7 +148,8 @@ public class IdentityAuthorizationCache(
             var payload = _protector.Unprotect(sealedRecord);
             var record = JsonSerializer.Deserialize<IdentityAuthorizationRecord>(payload);
             var requiredServices = IdentityVerificationServices.Required(config.CurrentValue);
-            return record?.Version == IdentityAuthorizationRecord.CurrentVersion
+            return record is { Version: IdentityAuthorizationRecord.CurrentVersion or IdentityAuthorizationRecord.PreviousVersion }
+                && string.Equals(record.RolesDigest, rolesDigest, StringComparison.Ordinal)
                 && (requiredServices.Length == 0 || (record.RequiredVerificationSucceeded
                     && record.RequiredVerificationServices?.SequenceEqual(requiredServices, StringComparer.Ordinal) == true))
                 && record.Account is not null
@@ -147,7 +157,7 @@ public class IdentityAuthorizationCache(
                 && string.Equals(record.TenantId, tenantId, StringComparison.OrdinalIgnoreCase)
                 && record.Account == account;
         }
-        catch (System.Security.Cryptography.CryptographicException) when (!account.IsCanonical && !config.CurrentValue.RequiresIdentityVerification)
+        catch (System.Security.Cryptography.CryptographicException) when (!account.IsCanonical && !config.CurrentValue.RequiresIdentityVerification && rolesDigest is null)
         {
             return IsAuthorizedByLegacyRecord(sealedRecord, account, tenantId);
         }

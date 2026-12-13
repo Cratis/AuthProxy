@@ -37,5 +37,8 @@ public enum ForwardedIdentityFlow
     SignInNotification = 9,
 
     /// <summary>Rehearsal confirmation calls to the confirming service's <c language="text">/.cratis/rehearsals/selectable</c>.</summary>
-    RehearsalSelection = 10
+    RehearsalSelection = 10,
+
+    /// <summary>A call to one of a service's role authorities, signed with that authority's own settings.</summary>
+    RoleAuthority = 11
 }

@@ -57,6 +57,11 @@ public class IdentityDetailsResolver(
     const string CacheKeyPurpose = "IdentityDetails";
 
     /// <summary>
+    /// The purpose the roles a caller's role sources added are remembered under.
+    /// </summary>
+    const string RolesKeyPurpose = "ServiceRoles";
+
+    /// <summary>
     /// The label a denial is logged under when the request never reached a service to be refused by one.
     /// </summary>
     const string ResolutionQueueLabel = "identity-resolution";
@@ -70,6 +75,8 @@ public class IdentityDetailsResolver(
 
     readonly ConcurrentDictionary<IdentityAccountTenantKey, SemaphoreSlim> _resolverLocks = new();
     readonly IdentityEndpointCaller _endpointCaller = new(httpClientFactory, logger, signer);
+    readonly RoleAuthorityAsker _roleAuthorities = new(new IdentityEndpointCaller(httpClientFactory, logger, signer), logger);
+    readonly ServiceRolesCache _rolesCache = new(memoryCache);
 
     /// <inheritdoc/>
     public async Task<IdentityProviderResult> Resolve(HttpContext context, ClientPrincipal principal, string tenantId)
@@ -182,6 +189,7 @@ public class IdentityDetailsResolver(
         var budgets = config.Services.Values
             .Where(service => service.ParticipatesInIdentityResolution)
             .Select(service => service.EffectiveIdentityVerificationTimeout)
+            .Concat(config.Services.Values.SelectMany(service => service.RoleAuthorities).Select(authority => authority.EffectiveTimeout))
             .ToList();
 
         return budgets.Count > 0 && budgets.TrueForAll(budget => budget > TimeSpan.Zero)
@@ -288,6 +296,29 @@ public class IdentityDetailsResolver(
     static IEnumerable<KeyValuePair<string, C.Service>> ParticipatingServices(C.AuthProxy current, OnBehalfContext? onBehalf) =>
         current.Services.Where(_ => _.Value.ParticipatesInIdentityResolution && (onBehalf is null || current.OnBehalf?.Permits(_.Key) == true));
 
+    /// <summary>
+    /// Lists the services whose callers get roles from something besides the session, in a stable order.
+    /// </summary>
+    /// <param name="current">The configuration being resolved against.</param>
+    /// <param name="onBehalf">The on-behalf session the request runs under, if any; only the services it may reach are listed.</param>
+    /// <returns>The service names.</returns>
+    static string[] RoleServices(C.AuthProxy current, OnBehalfContext? onBehalf) => current.Services
+        .Where(_ => _.Value.HasRoleSources && (onBehalf is null || current.OnBehalf?.Permits(_.Key) == true))
+        .Select(_ => _.Key)
+        .Order(StringComparer.Ordinal)
+        .ToArray();
+
+    /// <summary>
+    /// Gets how long the roles a caller's role sources added are remembered on the server.
+    /// </summary>
+    /// <param name="session">The session settings in use.</param>
+    /// <returns>The re-validation interval; non-positive remembers nothing, so the sources are asked on every request.</returns>
+    /// <remarks>
+    /// This is the longest a withdrawn role keeps being forwarded, and it is the same bound the deployment already
+    /// states for re-asking the services whether the caller may be there at all.
+    /// </remarks>
+    static TimeSpan RolesLifetime(C.Session session) => session.IdentityRevalidationInterval;
+
     static void MergeDetails(JsonObject mergedDetails, JsonObject details)
     {
         foreach (var property in details)
@@ -317,19 +348,31 @@ public class IdentityDetailsResolver(
         var enrichedPrincipal = principalEnrichers.Aggregate(state.Principal, (p, enricher) => enricher.Enrich(state.Context, p));
         var mergedDetails = new JsonObject();
         List<string> verifiedRequiredServices = [];
+        var roles = state.RoleServices.ToDictionary(_ => _, _ => new List<string>(), StringComparer.Ordinal);
 
-        var denied = await AskServices(state, enrichedPrincipal, mergedDetails, verifiedRequiredServices);
+        var denied = await AskServices(state, enrichedPrincipal, mergedDetails, verifiedRequiredServices, roles)
+            ?? await AskRoleAuthorities(state, enrichedPrincipal, verifiedRequiredServices, roles);
         if (denied is not null)
         {
             return denied;
         }
 
+        var serviceRoles = roles.Count == 0
+            ? ServiceRoles.None
+            : ServiceRoles.From(roles.Select(_ => new KeyValuePair<string, IEnumerable<string>>(_.Key, _.Value)));
+        serviceRoles.AttachTo(state.Context);
+
         var identityResult = BuildAuthorizedResult(state.Principal, mergedDetails.Count > 0 ? mergedDetails : null);
-        WriteIdentityState(state, identityResult, verifiedRequiredServices);
+        WriteIdentityState(state, identityResult, verifiedRequiredServices, serviceRoles);
         logger.IdentityDetailsCookieWritten(state.LogIdentifier);
         if (MayRemember(state, verifiedRequiredServices))
         {
             memoryCache.Set(state.CacheKey!, identityResult, state.Session.IdentityResultCacheDuration);
+        }
+
+        if (state.RolesKey is not null && !state.HasPendingInvite && roles.Count > 0)
+        {
+            _rolesCache.Set(state.RolesKey, serviceRoles, RolesLifetime(state.Session));
         }
 
         return identityResult;
@@ -342,8 +385,9 @@ public class IdentityDetailsResolver(
     /// <param name="enrichedPrincipal">The principal as the enrichers left it.</param>
     /// <param name="mergedDetails">Receives the details every admitting service returned.</param>
     /// <param name="verifiedRequiredServices">Receives the names of the Required services that admitted.</param>
+    /// <param name="roles">Receives the roles of the services that trust their own answer's roles.</param>
     /// <returns>The unauthorized result when a service refused; otherwise <see langword="null"/>.</returns>
-    async Task<IdentityProviderResult?> AskServices(ResolutionState state, ClientPrincipal enrichedPrincipal, JsonObject mergedDetails, List<string> verifiedRequiredServices)
+    async Task<IdentityProviderResult?> AskServices(ResolutionState state, ClientPrincipal enrichedPrincipal, JsonObject mergedDetails, List<string> verifiedRequiredServices, Dictionary<string, List<string>> roles)
     {
         foreach (var (name, service) in ParticipatingServices(state.Config, state.OnBehalf))
         {
@@ -374,6 +418,46 @@ public class IdentityDetailsResolver(
             }
 
             MergeDetails(mergedDetails, outcome.Details);
+
+            // A service's answer only grants roles where the deployment said it may.
+            if (service.TrustServiceRoles && roles.TryGetValue(name, out var trusted))
+            {
+                trusted.AddRange(outcome.Roles);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Asks the role authorities of every service that has them, after the services themselves.
+    /// </summary>
+    /// <param name="state">What is known about the request being resolved.</param>
+    /// <param name="enrichedPrincipal">The principal as the enrichers left it.</param>
+    /// <param name="verifiedRequiredServices">Receives the labels of the Required authorities that admitted.</param>
+    /// <param name="roles">Receives the roles each service's authorities contributed.</param>
+    /// <returns>The unauthorized result when a Required authority refused; otherwise <see langword="null"/>.</returns>
+    async Task<IdentityProviderResult?> AskRoleAuthorities(ResolutionState state, ClientPrincipal enrichedPrincipal, List<string> verifiedRequiredServices, Dictionary<string, List<string>> roles)
+    {
+        foreach (var name in state.RoleServices)
+        {
+            var service = state.Config.Services[name];
+            if (service.RoleAuthorities.Count == 0)
+            {
+                continue;
+            }
+
+            var answer = await _roleAuthorities.Ask(
+                new RoleAuthorityQuestion(name, service, enrichedPrincipal, state.TenantId, state.LogIdentifier, state.OnBehalf),
+                state.Context.RequestAborted);
+
+            if (answer.IsRefused)
+            {
+                return DenyService(state, answer.RefusedBy!, answer.Reason, required: true);
+            }
+
+            verifiedRequiredServices.AddRange(answer.VerifiedRequired);
+            roles[name].AddRange(answer.Roles);
         }
 
         return null;
@@ -417,6 +501,8 @@ public class IdentityDetailsResolver(
             MayReuseResult = !hasPendingInvite && onBehalf is null && session.IdentityResultCacheDuration > TimeSpan.Zero,
             OnBehalf = onBehalf,
             RequiredServices = requiredServices,
+            RoleServices = RoleServices(current, onBehalf),
+            RolesKey = hasReusableBinding && onBehalf is null ? IdentityAccountTenantKey.Create(RolesKeyPurpose, account, tenantId) : null,
             Activity = activity
         };
     }
@@ -439,9 +525,41 @@ public class IdentityDetailsResolver(
         // long as the caller chose to keep sending it. The sealed record is checked instead, and it is
         // checked against this principal and this tenant.
         // The readable cookie can only cause more checking, never less, so it stays non-evidence.
-        return mayReuseRecord
-            && !ReadableIdentityNamesAnotherCaller(state.Context, state.Principal)
-            && authorizationCache.IsAuthorized(state.Context, state.Principal, state.TenantId);
+        if (!mayReuseRecord || ReadableIdentityNamesAnotherCaller(state.Context, state.Principal))
+        {
+            return false;
+        }
+
+        // The record stands in for the roles as well as the authorization, and only the server holds the roles. When
+        // they are gone the record proves nothing about them, so the caller is resolved again rather than forwarded
+        // with fewer roles than they have.
+        if (!TryGetRememberedRoles(state, out var roles))
+        {
+            return false;
+        }
+
+        var admitted = roles.Digest is null
+            ? authorizationCache.IsAuthorized(state.Context, state.Principal, state.TenantId)
+            : authorizationCache.IsAuthorized(state.Context, state.Principal, state.TenantId, roles.Digest);
+        if (admitted)
+        {
+            roles.AttachTo(state.Context);
+        }
+
+        return admitted;
+    }
+
+    bool TryGetRememberedRoles(ResolutionState state, out ServiceRoles roles)
+    {
+        roles = ServiceRoles.None;
+        if (state.RoleServices.Length == 0)
+        {
+            return true;
+        }
+
+        return state.RolesKey is not null
+            && !state.HasPendingInvite
+            && _rolesCache.TryGet(state.RolesKey, state.RoleServices, out roles);
     }
 
     IdentityProviderResult ResolveMissedTurn(ResolutionState state, IdentityVerificationReason missedTurn)
@@ -463,12 +581,14 @@ public class IdentityDetailsResolver(
 
     bool TryServeCachedIdentity(ResolutionState state, [NotNullWhen(true)] out IdentityProviderResult? cached)
     {
-        if (!TryGetCachedIdentity(state.MayReuseResult, state.CacheKey, out cached))
+        if (!TryGetCachedIdentity(state.MayReuseResult, state.CacheKey, out cached) || !TryGetRememberedRoles(state, out var roles))
         {
+            cached = null;
             return false;
         }
 
-        WriteIdentityState(state, cached, state.RequiredServices);
+        roles.AttachTo(state.Context);
+        WriteIdentityState(state, cached, state.RequiredServices, roles);
         logger.IdentityDetailsCacheHit(state.LogIdentifier);
         AuthProxyTelemetry.IdentityCacheLookup(true);
         return true;
@@ -563,6 +683,11 @@ public class IdentityDetailsResolver(
             memoryCache.Remove(state.CacheKey);
         }
 
+        if (state.RolesKey is not null)
+        {
+            _rolesCache.Remove(state.RolesKey, state.RoleServices);
+        }
+
         if (reason.IsUnavailable())
         {
             state.Context.Items[IdentityMiddleware.VerificationUnavailableItemKey] = true;
@@ -575,15 +700,23 @@ public class IdentityDetailsResolver(
         return IdentityProviderResult.Unauthorized;
     }
 
-    void WriteIdentityState(ResolutionState state, IdentityProviderResult result, IReadOnlyCollection<string> verifiedRequiredServices)
+    void WriteIdentityState(ResolutionState state, IdentityProviderResult result, IReadOnlyCollection<string> verifiedRequiredServices, ServiceRoles roles)
     {
         var context = state.Context;
 
         // Two cookies, deliberately: the readable one the frontend renders from (optional, see
         // Session.EmitIdentityDetailsCookie), and the sealed record
         // that is allowed to skip this resolution next time. They are written together so the authorized
-        // outcome and the proof of it can never drift apart.
-        authorizationCache.Record(context, state.Principal, state.TenantId, verifiedRequiredServices);
+        // outcome and the proof of it can never drift apart. The roles the role sources added go into neither: the
+        // readable cookie carries the session's own roles only, and the sealed record carries a digest of the others.
+        if (roles.Digest is null)
+        {
+            authorizationCache.Record(context, state.Principal, state.TenantId, verifiedRequiredServices);
+        }
+        else
+        {
+            authorizationCache.Record(context, state.Principal, state.TenantId, verifiedRequiredServices, roles.Digest);
+        }
 
         if (!state.Session.EmitIdentityDetailsCookie)
         {
@@ -652,6 +785,12 @@ public class IdentityDetailsResolver(
 
         /// <summary>Gets the services whose verification is Required.</summary>
         public required string[] RequiredServices { get; init; }
+
+        /// <summary>Gets the services whose callers get roles from something besides the session.</summary>
+        public required string[] RoleServices { get; init; }
+
+        /// <summary>Gets the key this caller's added roles are remembered under, when there is one.</summary>
+        public required IdentityAccountTenantKey? RolesKey { get; init; }
 
         /// <summary>Gets the identity span, tagged when the caller is refused.</summary>
         public required Activity? Activity { get; init; }

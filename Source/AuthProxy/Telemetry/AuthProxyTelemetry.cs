@@ -131,6 +131,24 @@ static class AuthProxyTelemetry
         activity?.SetTag(WellKnownTelemetryNames.IdentityOutcomeAttribute, authorized ? "authorized" : "denied");
 
     /// <summary>
+    /// Records what one call to a role authority established.
+    /// </summary>
+    /// <param name="activity">The span of the call.</param>
+    /// <param name="service">The service the authority belongs to.</param>
+    /// <param name="authority">The authority's configured name.</param>
+    /// <param name="mode">What the authority's answer is worth.</param>
+    /// <param name="reason">The bounded reason that explains the answer.</param>
+    /// <param name="roles">The number of roles the authority contributed.</param>
+    public static void RoleAuthorityCalled(Activity? activity, string service, string authority, Enum mode, Enum reason, int roles)
+    {
+        activity?.SetTag(WellKnownTelemetryNames.RoleAuthorityServiceAttribute, service);
+        activity?.SetTag(WellKnownTelemetryNames.RoleAuthorityNameAttribute, authority);
+        activity?.SetTag(WellKnownTelemetryNames.RoleAuthorityModeAttribute, Name(mode));
+        activity?.SetTag(WellKnownTelemetryNames.RoleAuthorityOutcomeAttribute, Name(reason));
+        activity?.SetTag(WellKnownTelemetryNames.RoleAuthorityRolesAttribute, roles);
+    }
+
+    /// <summary>
     /// Records an identity verification that refused the caller.
     /// </summary>
     /// <param name="reason">The bounded reason.</param>

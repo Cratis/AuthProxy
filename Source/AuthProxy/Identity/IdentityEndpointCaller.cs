@@ -38,8 +38,8 @@ public class IdentityEndpointCaller(IHttpClientFactory httpClientFactory, ILogge
     /// </remarks>
     public async Task<IdentityVerificationOutcome> Call(IdentityEndpointCall call, CancellationToken cancellationToken)
     {
-        var url = call.BaseUrl.TrimEnd('/') + WellKnownPaths.IdentityDetails;
-        logger.CallingIdentityEndpoint(url, call.ServiceName);
+        var url = call.Address;
+        logger.CallingIdentityEndpoint(url, call.Label);
 
         using var request = BuildRequest(url, call);
 
@@ -62,17 +62,17 @@ public class IdentityEndpointCaller(IHttpClientFactory httpClientFactory, ILogge
         }
         catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
-            logger.ErrorCallingIdentityEndpoint(ex, call.ServiceName, LogLevel.Debug);
+            logger.ErrorCallingIdentityEndpoint(ex, call.Label, LogLevel.Debug);
             return IdentityVerificationOutcome.Indeterminate(IdentityVerificationReason.Canceled);
         }
         catch (OperationCanceledException ex)
         {
-            logger.ErrorCallingIdentityEndpoint(ex, call.ServiceName, FailureLevel(call));
+            logger.ErrorCallingIdentityEndpoint(ex, call.Label, FailureLevel(call));
             return IdentityVerificationOutcome.Indeterminate(IdentityVerificationReason.TimedOut);
         }
         catch (Exception ex)
         {
-            logger.ErrorCallingIdentityEndpoint(ex, call.ServiceName, FailureLevel(call));
+            logger.ErrorCallingIdentityEndpoint(ex, call.Label, FailureLevel(call));
             return IdentityVerificationOutcome.Indeterminate(IdentityVerificationReason.TransportFailure);
         }
     }
@@ -84,6 +84,16 @@ public class IdentityEndpointCaller(IHttpClientFactory httpClientFactory, ILogge
         var tenant = HeaderValue.ToTransportValue(call.TenantId);
         request.Headers.Add(Headers.TenantId, tenant);
         request.Headers.Add(Headers.LegacyTenantId, tenant);
+        if (!string.IsNullOrWhiteSpace(call.ClientId))
+        {
+            request.Headers.Add(Headers.ClientId, HeaderValue.ToTransportValue(call.ClientId));
+        }
+
+        if (call.TrustedContext is { } trusted)
+        {
+            request.Options.Set(ForwardedIdentityTrustedContext.OptionsKey, trusted);
+        }
+
         return request;
     }
 
@@ -108,25 +118,27 @@ public class IdentityEndpointCaller(IHttpClientFactory httpClientFactory, ILogge
             _ => null
         };
 
-    static IdentityVerificationOutcome CreateOutcome(JsonObject parsed, (bool? Authorized, bool? Authenticated) verdicts)
+    static IdentityVerificationOutcome CreateOutcome(JsonObject parsed, (bool? Authorized, bool? Authenticated) verdicts, IReadOnlyList<string> roles)
     {
         // Preserved exactly as released: a service may answer the full identity envelope, or the bare
         // details object. Anything that is not an envelope is details, and details alone say nothing about
         // whether the caller may be here.
         var details = parsed["details"]?.AsObject() ?? parsed;
 
-        return verdicts switch
+        var outcome = verdicts switch
         {
             (false, _) => IdentityVerificationOutcome.Denied(IdentityVerificationReason.NotAuthorized, details),
             (true, false) => IdentityVerificationOutcome.Indeterminate(IdentityVerificationReason.ConflictingVerdict, details),
             (true, _) => IdentityVerificationOutcome.Positive(details),
             _ => IdentityVerificationOutcome.Indeterminate(IdentityVerificationReason.NoVerdict, details)
         };
+
+        return outcome with { Roles = roles };
     }
 
     async Task<IdentityVerificationOutcome> Exchange(HttpRequestMessage request, IdentityEndpointCall call, CancellationToken token)
     {
-        var signing = signer.Sign(request, new(ForwardedIdentityFlow.IdentityDetails, call.ServiceName));
+        var signing = signer.Sign(request, call.SigningTarget);
         if (signing == ForwardedIdentitySigningOutcome.Refused)
         {
             return IdentityVerificationOutcome.Indeterminate(IdentityVerificationReason.ForwardedIdentityNotSigned);
@@ -137,17 +149,17 @@ public class IdentityEndpointCaller(IHttpClientFactory httpClientFactory, ILogge
 
         if (httpResponse.StatusCode == HttpStatusCode.Forbidden)
         {
-            logger.IdentityEndpointForbidden(call.ServiceName, call.LogIdentifier);
+            logger.IdentityEndpointForbidden(call.Label, call.LogIdentifier);
             return IdentityVerificationOutcome.Denied(IdentityVerificationReason.Forbidden);
         }
 
         if (!httpResponse.IsSuccessStatusCode)
         {
-            logger.IdentityEndpointUnsuccessful(call.ServiceName, (int)httpResponse.StatusCode, call.DenialWillBeLogged ? LogLevel.Debug : LogLevel.Warning);
+            logger.IdentityEndpointUnsuccessful(call.Label, (int)httpResponse.StatusCode, call.DenialWillBeLogged ? LogLevel.Debug : LogLevel.Warning);
             return IdentityVerificationOutcome.Indeterminate(IdentityVerificationReason.UnsuccessfulStatusCode);
         }
 
-        return await ReadSuccessfulResponse(httpResponse.Content, call.ServiceName, call.DenialWillBeLogged, token);
+        return await ReadSuccessfulResponse(httpResponse.Content, call, token);
     }
 
     bool TryAddOnBehalfHeaders(HttpRequestMessage request, string serviceName, OnBehalfContext? onBehalf)
@@ -169,25 +181,26 @@ public class IdentityEndpointCaller(IHttpClientFactory httpClientFactory, ILogge
         return true;
     }
 
-    async Task<IdentityVerificationOutcome> ReadSuccessfulResponse(HttpContent content, string serviceName, bool denialWillBeLogged, CancellationToken token)
+    async Task<IdentityVerificationOutcome> ReadSuccessfulResponse(HttpContent content, IdentityEndpointCall call, CancellationToken token)
     {
         var body = await content.ReadAsStringAsync(token);
         return string.IsNullOrWhiteSpace(body)
             ? IdentityVerificationOutcome.Indeterminate(IdentityVerificationReason.EmptyResponse)
-            : ReadOutcome(body, serviceName, denialWillBeLogged);
+            : ReadOutcome(body, call);
     }
 
     /// <summary>
     /// Reads a successful response body into an outcome.
     /// </summary>
     /// <param name="body">The response body.</param>
-    /// <param name="serviceName">The configured name of the service being called.</param>
-    /// <param name="denialWillBeLogged">Whether the resolver will log failures as Required denials.</param>
+    /// <param name="call">The call the body answers.</param>
     /// <returns>What the body established, and the details it carried.</returns>
-    IdentityVerificationOutcome ReadOutcome(string body, string serviceName, bool denialWillBeLogged)
+    IdentityVerificationOutcome ReadOutcome(string body, IdentityEndpointCall call)
     {
         JsonObject parsed;
         (bool? Authorized, bool? Authenticated) verdicts;
+        IReadOnlyList<string> roles;
+        int ignoredRoles;
         try
         {
             var root = JsonElement.Parse(body);
@@ -195,13 +208,20 @@ public class IdentityEndpointCaller(IHttpClientFactory httpClientFactory, ILogge
             verdicts = root.ValueKind == JsonValueKind.Null
                 ? default
                 : (ReadVerdict(root, "isAuthorized"), ReadVerdict(root, "isAuthenticated"));
+            roles = AnsweredRoles.Read(root, out ignoredRoles);
         }
         catch (Exception ex)
         {
-            logger.CouldNotParseIdentityResponse(ex, serviceName, denialWillBeLogged ? LogLevel.Debug : LogLevel.Warning);
+            logger.CouldNotParseIdentityResponse(ex, call.Label, call.DenialWillBeLogged ? LogLevel.Debug : LogLevel.Warning);
             return IdentityVerificationOutcome.Indeterminate(IdentityVerificationReason.UnreadableResponse);
         }
 
-        return CreateOutcome(parsed, verdicts);
+        if (ignoredRoles > 0)
+        {
+            // Only an authority's roles are used unasked, so only there is a dropped role worth an operator's attention.
+            logger.AnsweredRolesIgnored(call.Label, ignoredRoles, call.RoleAuthority is null ? LogLevel.Debug : LogLevel.Warning);
+        }
+
+        return CreateOutcome(parsed, verdicts, roles);
     }
 }

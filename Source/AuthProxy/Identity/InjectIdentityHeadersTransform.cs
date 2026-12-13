@@ -77,6 +77,9 @@ public class InjectIdentityHeadersTransform : RequestTransform
         {
             principal = principal.WithSessionContext(context.HttpContext);
         }
+
+        // The roles a service's role sources added travel to that service only, beside the session's own.
+        principal = principal.WithAdditionalRoles(ServiceRoles.For(context.HttpContext, ServiceSelection.FromRoute(context.HttpContext)));
         context.ProxyRequest.SetMicrosoftIdentityHeaders(principal);
     }
 

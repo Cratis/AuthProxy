@@ -11,7 +11,13 @@ internal sealed record IdentityAuthorizationRecord
     /// <summary>
     /// Gets the current structured payload version.
     /// </summary>
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
+
+    /// <summary>
+    /// Gets the earlier payload version that is still accepted. It predates role authorities and carries no
+    /// <see cref="RolesDigest"/>, which is what a deployment without role sources expects.
+    /// </summary>
+    public const int PreviousVersion = 2;
 
     /// <summary>
     /// Gets or initializes the payload version.
@@ -44,4 +50,10 @@ internal sealed record IdentityAuthorizationRecord
     /// Gets or initializes the validated account binding.
     /// </summary>
     public IdentityAccountBinding? Account { get; init; }
+
+    /// <summary>
+    /// Gets or initializes the digest of the roles the services' role sources added when the record was issued, or
+    /// <see langword="null"/> when no service had a role source. Missing in version 2 records.
+    /// </summary>
+    public string? RolesDigest { get; init; }
 }
