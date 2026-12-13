@@ -14,7 +14,9 @@ namespace Cratis.AuthProxy.Rehearsals;
 /// <remarks>
 /// Both posts change what the signed-in account's requests run with, so they accept only a same-origin JSON request,
 /// refuse while the operator lock is closed or an on-behalf session pins the rehearsal, and store nothing the
-/// application did not confirm for the caller (<c language="text">purpose=select</c>).
+/// application did not confirm for the caller (<c language="text">purpose=select</c>). A refused selection or override
+/// answers <c language="text">403</c> with <c language="text">{ "refusal": "..." }</c>: the application's reason passed
+/// through, or one of AuthProxy's own from <see cref="RehearsalRefusals"/>.
 /// </remarks>
 /// <param name="config">The auth proxy configuration.</param>
 /// <param name="cookies">The rehearsal cookies.</param>
@@ -77,6 +79,19 @@ public sealed class RehearsalEndpoints(
         return context.Response.WriteAsJsonAsync(new { error });
     }
 
+    /// <summary>
+    /// Answers a refusal, which names whom to ask: the operator, the application owner or AuthProxy's operator lock.
+    /// </summary>
+    /// <param name="context">The <see cref="HttpContext"/>.</param>
+    /// <param name="refusal">The refusal, from <see cref="RehearsalRefusals"/> or passed through from the application.</param>
+    /// <returns>A task for the answer.</returns>
+    /// <remarks><c language="text">error</c> repeats the refusal for clients reading the earlier <c language="text">{ "error": ... }</c> form.</remarks>
+    static Task Refuse(HttpContext context, string refusal)
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return context.Response.WriteAsJsonAsync(new { refusal, error = refusal });
+    }
+
     static async Task<(bool Valid, string? Value)> ReadValue(HttpContext context, string property)
     {
         if (context.Request.ContentLength is > MaximumBodyLength)
@@ -129,7 +144,7 @@ public sealed class RehearsalEndpoints(
     {
         RehearsalConfirmationStatus.Unavailable => Refuse(context, StatusCodes.Status503ServiceUnavailable, "unavailable"),
         RehearsalConfirmationStatus.NoIdentity => Refuse(context, StatusCodes.Status401Unauthorized, "unauthenticated"),
-        _ => Refuse(context, StatusCodes.Status403Forbidden, "not-allowed"),
+        _ => Refuse(context, confirmation.Refusal ?? RehearsalRefusals.Forbidden),
     };
 
     async Task Switching(HttpContext context)
@@ -164,10 +179,10 @@ public sealed class RehearsalEndpoints(
             return;
         }
 
-        var refusal = Refusal(context);
-        if (refusal is not null)
+        var rejection = Rejection(context);
+        if (rejection is not null)
         {
-            await Refuse(context, refusal.Value.StatusCode, refusal.Value.Error);
+            await rejection(context);
             return;
         }
 
@@ -181,34 +196,34 @@ public sealed class RehearsalEndpoints(
         await change(context, value);
     }
 
-    (int StatusCode, string Error)? Refusal(HttpContext context)
+    Func<HttpContext, Task>? Rejection(HttpContext context)
     {
         if (CrossOriginRequests.IsCrossOrigin(context.Request))
         {
-            return (StatusCodes.Status403Forbidden, "same-origin-required");
+            return _ => Refuse(_, StatusCodes.Status403Forbidden, "same-origin-required");
         }
 
         if (!context.Request.HasJsonContentType())
         {
-            return (StatusCodes.Status415UnsupportedMediaType, "json-required");
+            return _ => Refuse(_, StatusCodes.Status415UnsupportedMediaType, "json-required");
         }
 
         if (context.User.Identity?.IsAuthenticated != true)
         {
-            return (StatusCodes.Status401Unauthorized, "unauthenticated");
+            return _ => Refuse(_, StatusCodes.Status401Unauthorized, "unauthenticated");
         }
 
         if (!selectionLock.IsOpen)
         {
-            return (StatusCodes.Status403Forbidden, DisabledByOperator);
+            return _ => Refuse(_, RehearsalRefusals.OperatorLockClosed);
         }
 
         if (RehearsalResolver.TryGetMachineClient(context, out _))
         {
-            return (StatusCodes.Status403Forbidden, "credential-bound");
+            return _ => Refuse(_, StatusCodes.Status403Forbidden, "credential-bound");
         }
 
-        return context.TryGetOnBehalf(out _) ? (StatusCodes.Status409Conflict, "on-behalf-session-active") : null;
+        return context.TryGetOnBehalf(out _) ? _ => Refuse(_, StatusCodes.Status409Conflict, "on-behalf-session-active") : null;
     }
 
     async Task SelectRehearsal(HttpContext context, string? rehearsal)
@@ -254,7 +269,7 @@ public sealed class RehearsalEndpoints(
         var confirmation = await confirmations.Confirm(context, resolver.ReadRehearsal(context), RehearsalConfirmationPurpose.Select);
         if (confirmation.Status == RehearsalConfirmationStatus.Confirmed && confirmation.Permission == OverridePermission.None)
         {
-            await Refuse(context, StatusCodes.Status403Forbidden, "not-allowed");
+            await Refuse(context, RehearsalRefusals.OverridesNotAllowed);
             return;
         }
 
