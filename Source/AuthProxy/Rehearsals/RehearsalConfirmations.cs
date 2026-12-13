@@ -19,6 +19,9 @@ namespace Cratis.AuthProxy.Rehearsals;
 /// the same window a selected tenant is confirmed for. A selection always asks; a revalidation inside the window does not.
 /// Answers: <c language="text">401</c>, <c language="text">403</c> and <c language="text">404</c> (the application does not
 /// allow switching at all) refuse; any other failure, an unreadable answer or a refused signature is unavailable.
+/// A refusal carries the application's reason: the <c language="text">refusal</c> of an answer that does not list the
+/// rehearsal or of a <c language="text">401</c> or <c language="text">403</c> body, <c language="text">switching-not-allowed</c>
+/// for a <c language="text">404</c>, and <c language="text">forbidden</c> when the application gave none.
 /// </remarks>
 /// <param name="config">The auth proxy configuration.</param>
 /// <param name="httpClientFactory">The HTTP client factory.</param>
@@ -76,7 +79,20 @@ public sealed class RehearsalConfirmations(
         var declared = (answer.Rehearsals ?? []).FirstOrDefault(_ => string.Equals(_, rehearsal, StringComparison.OrdinalIgnoreCase));
         return RehearsalName.IsValid(declared)
             ? new(RehearsalConfirmationStatus.Confirmed, declared, permission)
-            : RehearsalConfirmation.Refused;
+            : RehearsalConfirmation.RefusedBecause(RehearsalRefusals.FromWireValue(answer.Refusal));
+    }
+
+    static async Task<string> ReadRefusal(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var answer = await response.Content.ReadFromJsonAsync<RefusalAnswer>(_serializerOptions, cancellationToken);
+            return RehearsalRefusals.FromWireValue(answer?.Refusal);
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        {
+            return RehearsalRefusals.Forbidden;
+        }
     }
 
     void Remember(CacheKey? key, RehearsalConfirmation confirmation, TimeSpan interval)
@@ -138,9 +154,14 @@ public sealed class RehearsalConfirmations(
 
     async Task<RehearsalConfirmation> Read(HttpResponseMessage response, string? rehearsal, string serviceName, CancellationToken cancellationToken)
     {
-        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+        if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            return RehearsalConfirmation.Refused;
+            return RehearsalConfirmation.RefusedBecause(RehearsalRefusals.SwitchingNotAllowed);
+        }
+
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            return RehearsalConfirmation.RefusedBecause(await ReadRefusal(response, cancellationToken));
         }
 
         if (!response.IsSuccessStatusCode)
@@ -165,5 +186,8 @@ public sealed class RehearsalConfirmations(
 
     sealed record SelectableRehearsals(
         [property: JsonPropertyName("rehearsals")] IReadOnlyList<string>? Rehearsals,
-        [property: JsonPropertyName("overridePermission")] string? OverridePermission);
+        [property: JsonPropertyName("overridePermission")] string? OverridePermission,
+        [property: JsonPropertyName("refusal")] string? Refusal = null);
+
+    sealed record RefusalAnswer([property: JsonPropertyName("refusal")] string? Refusal);
 }
