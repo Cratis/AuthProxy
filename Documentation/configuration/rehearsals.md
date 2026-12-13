@@ -146,17 +146,47 @@ When the rehearsal is listed, AuthProxy stores it in the sealed `.cratis-rehears
 account, and answers `200` with `{ "rehearsal": "Staging", "overridePermission": "narrow" }`. The rehearsal is spelled as
 the application declares it. To leave the rehearsal, post `{ "rehearsal": null }`.
 
+When the user may not select the rehearsal, the application leaves it out of the list and says why:
+
+```json
+{ "rehearsals": [], "overridePermission": "none", "refusal": "not-available" }
+```
+
+AuthProxy stores nothing and passes the reason through, so the page can tell the user whom to ask:
+
+```http
+HTTP/1.1 403 Forbidden
+Content-Type: application/json
+
+{ "refusal": "not-available", "error": "not-available" }
+```
+
+`error` repeats the reason for clients that read the earlier `{ "error": ... }` form. Read `refusal`.
+
+| Refusal | Who decided | Meaning |
+| --- | --- | --- |
+| `not-available` | The application | The rehearsal is not available to the user. The operator can grant it. |
+| `forbidden` | The application | The user does not satisfy the rehearsal's authorization. The application owner decides. Also answered when the application refused without a reason, answered `401`, or gave a reason that is not a lowercase word with hyphens. |
+| `switching-not-allowed` | The application | The application does not allow rehearsal switching. An application that does not map the endpoint (`404`) allows none. |
+| `undeclared` | The application | The application does not declare the rehearsal. |
+| `operator-lock-closed` | AuthProxy | The [operator lock](#open-the-operator-lock) is closed. AuthProxy does not ask the application. |
+
+The application can also answer `403` with `{ "refusal": "..." }`. Any other reason the application gives in the same
+shape is passed through unchanged.
+
+Other answers:
+
 | Answer | When |
 | --- | --- |
 | `400` `invalid-request` | The body is not `{ "rehearsal": <name or null> }`, or the name is not a rehearsal name: a letter followed by up to 31 letters, digits or hyphens, and not `Production` or `Main`. |
 | `401` `unauthenticated` | Nobody is signed in. |
 | `403` `same-origin-required` | The browser said the request came from another site. |
-| `403` `disabled-by-operator` | The operator lock is closed. |
 | `403` `credential-bound` | The caller is a machine client; its rehearsal comes from its credential. |
-| `403` `not-allowed` | The application did not list the rehearsal, or answered `401`, `403` or `404`. An application that does not map the endpoint allows no switching. |
 | `409` `on-behalf-session-active` | An [on-behalf session](on-behalf-sessions.md) is active; it keeps the rehearsal it started in. |
 | `415` `json-required` | The body is not JSON. |
 | `503` `unavailable` | The application did not give an answer. Nothing is stored. |
+
+These answers carry `{ "error": "..." }`.
 
 ### Revalidation
 
@@ -188,7 +218,9 @@ Content-Type: application/json
 
 AuthProxy confirms the user's override permission in the selected rehearsal, or in production, the same way as a
 selection. With `narrow` or `widen` it stores the overrides in the sealed `.cratis-availability-overrides` cookie, bound to
-the account. With `none` it answers `403` `not-allowed`. To clear the overrides, post `{ "overrides": null }`.
+the account. With `none` it answers `403` with `{ "refusal": "not-allowed" }`. When the application refuses the selected
+rehearsal itself, or the operator lock is closed, the refusal is passed through as for a
+[selection](#select-a-rehearsal). To clear the overrides, post `{ "overrides": null }`.
 
 On each request, AuthProxy forwards the overrides only together with the permission the application confirmed:
 
