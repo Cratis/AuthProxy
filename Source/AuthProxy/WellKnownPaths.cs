@@ -43,6 +43,12 @@ public static class WellKnownPaths
     public const string Token = "/.cratis/token";
 
     /// <summary>
+    /// The well-known back-channel endpoint on which an allow-listed service obtains a signed-in person's access token at an
+    /// OAuth provider.
+    /// </summary>
+    public const string ProviderTokens = "/.cratis/provider-tokens";
+
+    /// <summary>
     /// The well-known path for the login selection page served by the Web project.
     /// Unauthenticated users are redirected here when multiple providers are configured.
     /// </summary>
@@ -169,6 +175,7 @@ public static class WellKnownPaths
         Providers,
         LoginPrefix,
         Token,
+        ProviderTokens,
         LoginPage,
         SelectTenant,
         SelectRehearsal,

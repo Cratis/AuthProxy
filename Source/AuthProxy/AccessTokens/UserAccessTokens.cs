@@ -192,6 +192,13 @@ public sealed class UserAccessTokens(
             .FirstOrDefault(_ => string.Equals(OidcProviderScheme.FromName(_.Name), session.Scheme, StringComparison.Ordinal));
         if (provider is null)
         {
+            var oauthProvider = authentication.CurrentValue.OAuthProviders
+                .FirstOrDefault(_ => _.KeepTokens && string.Equals(OidcProviderScheme.FromName(_.Name), session.Scheme, StringComparison.Ordinal));
+            if (oauthProvider is not null)
+            {
+                return await RefreshOAuth(refresh, oauthProvider, cancellationToken);
+            }
+
             logger.ProviderNoLongerConfigured(session.Scheme);
             return UserAccessTokenResult.Failed(UserAccessTokenFailure.ProviderUnavailable);
         }
@@ -224,9 +231,48 @@ public sealed class UserAccessTokens(
         }
     }
 
+    async Task<UserAccessTokenResult> RefreshOAuth(RefreshRequest refresh, C.OAuthProvider provider, CancellationToken cancellationToken)
+    {
+        var session = refresh.Session;
+        try
+        {
+            if (!BackendHopHosts.AllowsIdentityBackChannel(config.CurrentValue, provider.TokenEndpoint))
+            {
+                logger.TokenEndpointRequiresHttps(session.Scheme);
+                return UserAccessTokenResult.Failed(UserAccessTokenFailure.ProviderUnavailable);
+            }
+
+            var form = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["grant_type"] = "refresh_token",
+                ["refresh_token"] = session.RefreshToken,
+                ["client_id"] = provider.ClientId,
+                ["client_secret"] = provider.ClientSecret,
+            };
+            using var request = new HttpRequestMessage(HttpMethod.Post, provider.TokenEndpoint)
+            {
+                Content = new FormUrlEncodedContent(form)
+            };
+            request.Headers.Accept.ParseAdd("application/json");
+            request.Headers.UserAgent.ParseAdd("Cratis-AuthProxy/1.0");
+
+            using var response = await httpClientFactory.CreateClient(HttpClientName).SendAsync(request, cancellationToken);
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            return await ReadRefreshResponse(refresh, response, document.RootElement);
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException or JsonException or InvalidOperationException or IOException
+            || exception is OperationCanceledException)
+        {
+            logger.RefreshFailed(session.Scheme, exception);
+            return UserAccessTokenResult.Failed(UserAccessTokenFailure.ProviderUnavailable);
+        }
+    }
+
     async Task<UserAccessTokenResult> ReadRefreshResponse(RefreshRequest refresh, HttpResponseMessage response, JsonElement root)
     {
-        if (!response.IsSuccessStatusCode)
+        // GitHub answers a refused refresh with HTTP 200 and an error field, so the status alone is not the verdict.
+        if (!response.IsSuccessStatusCode || (root.ValueKind == JsonValueKind.Object && StringProperty(root, "error") is { Length: > 0 }))
         {
             return await HandleRefreshRefusal(refresh, response, root);
         }
@@ -269,7 +315,7 @@ public sealed class UserAccessTokens(
     {
         var error = root.ValueKind == JsonValueKind.Object ? StringProperty(root, "error") : null;
         logger.RefreshRefused(refresh.Session.Scheme, (int)response.StatusCode, error ?? "(none)");
-        if (string.Equals(error, "invalid_grant", StringComparison.Ordinal))
+        if (string.Equals(error, "invalid_grant", StringComparison.Ordinal) || string.Equals(error, "bad_refresh_token", StringComparison.Ordinal))
         {
             // invalid_grant may mean missing consent or resource-specific policy, not a dead session.
             using var persistence = new CancellationTokenSource(_refreshTimeout, timeProvider);

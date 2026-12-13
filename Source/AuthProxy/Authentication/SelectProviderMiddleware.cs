@@ -158,6 +158,7 @@ public class SelectProviderMiddleware(
         || context.IsLoginChallenge()
         || context.IsProviders()
         || context.IsToken()
+        || context.IsProviderTokens()
         || context.IsAnonymousPath(proxyConfig.CurrentValue)
         || context.HasPendingInvitation();
 

@@ -100,6 +100,12 @@ public class AuthProxy
     public Management? Management { get; set; }
 
     /// <summary>
+    /// Gets or sets the back channel on which allow-listed services obtain a signed-in person's provider access token.
+    /// Leave it unset or empty — the default — and the endpoint grants nothing.
+    /// </summary>
+    public ProviderTokenGrants? ProviderTokenGrants { get; set; }
+
+    /// <summary>
     /// Gets or sets the HTTP/2-only listener an ingress hands gRPC calls to.
     /// Leave it unset — the default — and no additional socket is opened.
     /// </summary>

@@ -3,6 +3,7 @@
 - name: Authentication
   href: authentication.md
 - { name: Identity Token Exchange, href: token-exchange.md }
+- { name: Provider Token Grants, href: provider-token-grants.md }
 - name: Application Configuration Contract
   href: application-contract.md
 - name: Authorization

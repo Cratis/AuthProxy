@@ -92,4 +92,14 @@ public class OAuthProvider
 
     /// <summary>Gets or sets optional shorten-only browser-session settings. Null inherits the global session policy.</summary>
     public ProviderSession? Session { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether AuthProxy keeps the refresh token this provider issues at sign-in,
+    /// server-side and encrypted, so a service allow-listed under <see cref="AuthProxy.ProviderTokenGrants"/> can obtain the
+    /// signed-in person's access token. Defaults to <see langword="false"/>.
+    /// </summary>
+    /// <remarks>
+    /// For GitHub the sign-in must use a GitHub App with expiring user tokens, because only those carry a refresh token.
+    /// </remarks>
+    public bool KeepTokens { get; set; }
 }

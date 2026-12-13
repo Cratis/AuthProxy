@@ -4,6 +4,7 @@
 using Cratis.AuthProxy.Links;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.OAuth;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Extensions.Options;
 using C = Cratis.AuthProxy.Configuration;
@@ -77,6 +78,41 @@ public static class UserTokenSessions
 
         context.HttpContext.Items[PendingSessionKey] = new UserTokenSession(context.Scheme.Name, refreshToken);
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Holds the refresh token an OAuth 2.0 provider issued on the callback request until sign-in succeeds, for a
+    /// provider that opted in with <see cref="C.OAuthProvider.KeepTokens"/>.
+    /// </summary>
+    /// <param name="context">The ticket-creation context of the OAuth handler.</param>
+    /// <param name="provider">The provider completing the sign-in.</param>
+    internal static void Capture(OAuthCreatingTicketContext context, C.OAuthProvider provider)
+    {
+        if (!provider.KeepTokens || context.Properties is null)
+        {
+            return;
+        }
+
+        // A link callback authenticates a second identity without signing it in, so it starts no session.
+        if (context.Properties.Items.TryGetValue(LinkMiddleware.LinkModePropertyKey, out var linkMode) && linkMode == "true")
+        {
+            return;
+        }
+
+        if (string.IsNullOrEmpty(context.RefreshToken))
+        {
+            context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                .CreateLogger(typeof(UserTokenSessions))
+                .NoRefreshTokenIssued(context.Scheme.Name);
+            return;
+        }
+
+        var subjectClaim = provider.CanonicalIdentity?.SubjectClaimType ?? "sub";
+        var subject = context.Identity?.FindFirst(subjectClaim)?.Value;
+        context.HttpContext.Items[PendingSessionKey] = new UserTokenSession(context.Scheme.Name, context.RefreshToken)
+        {
+            Subject = string.IsNullOrEmpty(subject) ? null : subject
+        };
     }
 
     /// <summary>

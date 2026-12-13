@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.AuthProxy.AccessTokens;
 using Cratis.AuthProxy.Admission;
 using Cratis.AuthProxy.Authentication;
 using Cratis.AuthProxy.Authorization;
@@ -352,6 +353,12 @@ public static class IngressExtensions
             app.MapTokenEndpoint();
         }
 
+        // Only a deployment that allow-lists a service carries the endpoint; otherwise there is nothing for it to grant.
+        if (ProviderTokenGrantService.IsConfigured(app.Services.GetRequiredService<IOptionsMonitor<C.AuthProxy>>().CurrentValue))
+        {
+            app.MapProviderTokenEndpoint();
+        }
+
         // Initiates the challenge for the requested provider scheme.
         app.MapGet($"{WellKnownPaths.LoginPrefix}/{{scheme}}", (string scheme, HttpContext context, IOptionsMonitor<C.AuthProxy> proxyConfig, IOptionsMonitor<C.Authentication> authConfig, ITenantResolver tenantResolver) =>
             LoginChallenge.Begin(scheme, context, proxyConfig.CurrentValue, authConfig.CurrentValue, tenantResolver, writeBody: true))
@@ -386,6 +393,26 @@ public static class IngressExtensions
 
     static Task HandleLogout(HttpContext context) => ActivatorUtilities.CreateInstance<LogoutMiddleware>(
         context.RequestServices, (RequestDelegate)(_ => Task.CompletedTask)).InvokeAsync(context);
+
+    static void MapProviderTokenEndpoint(this WebApplication app)
+    {
+        app.MapPost(WellKnownPaths.ProviderTokens, async (HttpContext context, ProviderTokenGrantService grantService) =>
+        {
+            var form = await context.Request.ReadFormAsync(context.RequestAborted);
+            var result = await grantService.Grant(
+                form["client_id"].FirstOrDefault(),
+                form["client_secret"].FirstOrDefault(),
+                form["provider"].FirstOrDefault(),
+                form["subject"].FirstOrDefault(),
+                context.RequestAborted);
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers.Pragma = "no-cache";
+            return result.Succeeded
+                ? Results.Json(new { access_token = result.AccessToken, token_type = "bearer" }, statusCode: result.StatusCode)
+                : Results.Json(new { error = result.ErrorCode }, statusCode: result.StatusCode);
+        })
+        .AllowAnonymous();
+    }
 
     static void MapTokenEndpoint(this WebApplication app)
     {

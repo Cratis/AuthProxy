@@ -40,16 +40,22 @@ public sealed class UserTokenStore(
     public async Task<string> Create(UserTokenSession session, CancellationToken cancellationToken)
     {
         var sessionId = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        var stored = LimitRetention(new StoredSession(session.Scheme, session.RefreshToken, [], session.ExpiresAt, session.Lifetime, session.Sliding));
+        var stored = LimitRetention(new StoredSession(session.Scheme, session.RefreshToken, [], session.ExpiresAt, session.Lifetime, session.Sliding, session.Subject));
         var options = SessionEntryOptions(stored);
         await Write(SessionKey(sessionId), stored with { ExpiresAt = options.AbsoluteExpiration }, options, cancellationToken);
+        if (!string.IsNullOrEmpty(session.Subject))
+        {
+            // The newest session of a subject answers for it; an older one keeps working for its own cookie.
+            await Write(SubjectKey(session.Scheme, session.Subject), new SubjectEntry(sessionId), options, cancellationToken);
+        }
+
         return sessionId;
     }
 
     /// <inheritdoc/>
     public async Task<UserTokenSession?> Get(string sessionId, CancellationToken cancellationToken) =>
         await Read<StoredSession>(SessionKey(sessionId), cancellationToken) is { } stored
-            ? new UserTokenSession(stored.Scheme, stored.RefreshToken) { Lifetime = stored.Lifetime, Sliding = stored.Sliding, ExpiresAt = stored.Lifetime is null ? null : stored.ExpiresAt }
+            ? new UserTokenSession(stored.Scheme, stored.RefreshToken) { Subject = stored.Subject, Lifetime = stored.Lifetime, Sliding = stored.Sliding, ExpiresAt = stored.Lifetime is null ? null : stored.ExpiresAt }
             : null;
 
     /// <inheritdoc/>
@@ -78,6 +84,13 @@ public sealed class UserTokenStore(
         try
         {
             var stored = await Read<StoredSession>(SessionKey(sessionId), cancellationToken);
+            if (!string.IsNullOrEmpty(stored?.Subject)
+                && await Read<SubjectEntry>(SubjectKey(stored.Scheme, stored.Subject), cancellationToken) is { } entry
+                && entry.SessionId == sessionId)
+            {
+                await cache.RemoveAsync(SubjectKey(stored.Scheme, stored.Subject), cancellationToken);
+            }
+
             foreach (var audience in stored?.Audiences ?? [])
             {
                 var audienceKey = new UserTokenAudience(sessionId, audience);
@@ -112,6 +125,15 @@ public sealed class UserTokenStore(
     /// <inheritdoc/>
     public Task SetRefreshRejected(string sessionId, string audience, DateTimeOffset retryAt, CancellationToken cancellationToken) =>
         SetAudienceEntry(new AudienceEntry(sessionId, audience, RefreshRejectionKey(new(sessionId, audience)), retryAt), new RefreshRejection(retryAt), cancellationToken);
+
+    /// <inheritdoc/>
+    public async Task<string?> FindBySubject(string scheme, string subject, CancellationToken cancellationToken) =>
+        await Read<SubjectEntry>(SubjectKey(scheme, subject), cancellationToken) is { } entry
+        && await Read<StoredSession>(SessionKey(entry.SessionId), cancellationToken) is not null
+            ? entry.SessionId
+            : null;
+
+    static string SubjectKey(string scheme, string subject) => $"{KeyPrefix}subject:{Hash($"{scheme}\n{subject}")}";
 
     static string SessionKey(string sessionId) => $"{KeyPrefix}{Hash(sessionId)}";
 
@@ -218,7 +240,8 @@ public sealed class UserTokenStore(
 
     sealed record AudienceEntry(string SessionId, string Audience, string Key, DateTimeOffset ExpiresAt);
 
-    sealed record StoredSession(string Scheme, string RefreshToken, string[] Audiences, DateTimeOffset? ExpiresAt, TimeSpan? Lifetime = null, bool? Sliding = null);
+    sealed record StoredSession(string Scheme, string RefreshToken, string[] Audiences, DateTimeOffset? ExpiresAt, TimeSpan? Lifetime = null, bool? Sliding = null, string? Subject = null);
+    sealed record SubjectEntry(string SessionId);
 
     sealed record RefreshRejection(DateTimeOffset RetryAt);
 }
