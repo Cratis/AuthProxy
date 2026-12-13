@@ -16,6 +16,9 @@ public sealed record UserTokenSession(string Scheme, string RefreshToken)
     /// <summary>Gets whether the issued cookie permits sliding retention, or null to inherit the global policy.</summary>
     public bool? Sliding { get; init; }
 
+    /// <summary>Gets the person's canonical subject at the provider, kept so a service can ask for the token of a subject.</summary>
+    public string? Subject { get; init; }
+
     /// <summary>Gets the fixed cookie deadline so storing its remaining session cannot extend it.</summary>
     internal DateTimeOffset? ExpiresAt { get; init; }
 }

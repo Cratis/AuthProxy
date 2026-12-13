@@ -131,6 +131,7 @@ public static class AuthenticationServiceCollectionExtensions
         services.AddSingleton<ClientCredentialsVerifier>();
         services.AddSingleton<ClientCredentialsTokenProtector>();
         services.AddSingleton<ClientCredentialsGrantService>();
+        services.AddSingleton<ProviderTokenGrantService>();
         services.AddSingleton<IEndSessionEndpointResolver, EndSessionEndpointResolver>();
         services.AddSingleton<ICanonicalIdentityResolver, CanonicalIdentityResolver>();
         services.AddSingleton<IValidateOptions<C.Authentication>, CanonicalIdentityConfigurationValidator>();
@@ -663,6 +664,7 @@ public static class AuthenticationServiceCollectionExtensions
                 ctx.RunClaimActions(user.RootElement);
 
                 await EnrichProviderClaims(ctx, provider);
+                UserTokenSessions.Capture(ctx, provider);
 
                 if (ShouldFetchVerifiedOAuthEmail(provider, ctx.Properties))
                 {

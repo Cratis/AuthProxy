@@ -125,11 +125,18 @@ public static class HttpContextExtensions
     public static bool IsToken(this HttpContext context) => context.Request.Path.StartsWithSegments(WellKnownPaths.Token);
 
     /// <summary>
+    /// Determines whether the request targets the back-channel provider token endpoint.
+    /// </summary>
+    /// <param name="context">The <see cref="HttpContext"/> to evaluate.</param>
+    /// <returns><see langword="true"/> if the request targets the provider token endpoint; otherwise <see langword="false"/>.</returns>
+    public static bool IsProviderTokens(this HttpContext context) => context.Request.Path.StartsWithSegments(WellKnownPaths.ProviderTokens);
+
+    /// <summary>
     /// Determines whether the request targets the AuthProxy authentication user interface.
     /// </summary>
     /// <param name="context">The <see cref="HttpContext"/> to evaluate.</param>
     /// <returns><see langword="true"/> if the request is part of the authentication UI; otherwise <see langword="false"/>.</returns>
-    public static bool IsAuthenticationUI(this HttpContext context) => context.IsLogin() || context.IsProviders() || context.IsToken();
+    public static bool IsAuthenticationUI(this HttpContext context) => context.IsLogin() || context.IsProviders() || context.IsToken() || context.IsProviderTokens();
 
     /// <summary>
     /// Determines whether the request targets a path a service declares as anonymous.

@@ -30,6 +30,15 @@ public interface IUserTokenStore
     Task<UserTokenSession?> Get(string sessionId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Finds the newest live session a subject signed in with at a provider scheme.
+    /// </summary>
+    /// <param name="scheme">The authentication scheme of the provider.</param>
+    /// <param name="subject">The canonical subject of the person at that provider.</param>
+    /// <param name="cancellationToken">The <see cref="CancellationToken"/> for the operation.</param>
+    /// <returns>The session identifier, or <see langword="null"/> when the subject has no live session holding tokens.</returns>
+    Task<string?> FindBySubject(string scheme, string subject, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Replaces a session, for example after the provider rotated the refresh token.
     /// </summary>
     /// <param name="sessionId">The session identifier.</param>
