@@ -1129,7 +1129,7 @@ public static partial class AuthProxyExtensions
     /// AuthProxy writes the private value to an environment variable and never logs it.
     /// <para>
     /// Signed attestations require recipient binding: also call
-    /// <see cref="WithInviteEmailBinding{T}(IResourceBuilder{T}, string)"/> with a non-empty claim, and pass a
+    /// <see cref="WithInviteEmailBinding{T}(IResourceBuilder{T}, string, bool)"/> with a non-empty claim, and pass a
     /// <c language="text">tenantClaim</c> to <c language="text">WithInvite</c>. Without both, AuthProxy fails options validation at startup.
     /// </para>
     /// </remarks>
