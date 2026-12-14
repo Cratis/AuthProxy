@@ -150,16 +150,26 @@ class InviteCompletion(
     /// <param name="account">The authenticated principal with its single matching provider and canonical identity.</param>
     /// <param name="invitedEmail">The invited email captured with the entry state, before the session was awaited.</param>
     /// <param name="evidence">The session's assurance and authentication-time evidence.</param>
+    /// <param name="requireVerifiedEmail">
+    /// Whether the provider must also prove ownership of the invited address, captured with the entry state.
+    /// </param>
     /// <returns>The resolved <see cref="VerifiedIdentityResolution"/>.</returns>
     /// <remarks>
-    /// Every requirement here is unconditional: the recipient is the one captured at entry, the provider must
+    /// When <paramref name="requireVerifiedEmail"/> is <see langword="false"/> (the default), the invitation
+    /// capability itself is the recipient authority: whoever presents it may complete it once, with whichever
+    /// account they authenticate, and the attestation carries no email evidence. Otherwise every requirement
+    /// here is unconditional: the recipient is the one captured at entry, the provider must
     /// supply exactly one well-formed address, and that address must be explicitly verified. Nothing is read
     /// from the configuration monitor at this point - the method is static so it cannot be - so a reload
     /// between the entry stage and here can neither widen the binding into an unbound invitation nor rename
     /// the claim a different recipient would be read from. The completion matches the captured recipient or
     /// fails closed.
     /// </remarks>
-    static VerifiedIdentityResolution ResolveEmailTargetedIdentity(AuthenticatedProvider account, string invitedEmail, AssuranceEvidence evidence)
+    static VerifiedIdentityResolution ResolveEmailTargetedIdentity(
+        AuthenticatedProvider account,
+        string invitedEmail,
+        AssuranceEvidence evidence,
+        bool requireVerifiedEmail)
     {
         var (principal, provider, canonical) = account;
         if (!provider.InvitationCompletionEnabled)
@@ -170,6 +180,12 @@ class InviteCompletion(
         if (!InviteMiddleware.IsAnEmailAddress(invitedEmail))
         {
             return VerifiedIdentityResolution.Failure(InvitationCompletionFailureReason.RecipientModeInvalid);
+        }
+
+        if (!requireVerifiedEmail)
+        {
+            return VerifiedIdentityResolution.Success(new InvitationVerifiedIdentity(
+                canonical.ProviderKey, canonical.NormalizedIssuer, canonical.Subject, null, evidence.Assurance, evidence.AuthenticatedAt));
         }
 
         if (!TryGetSingleExactClaim(principal, provider.EmailClaimType, out var email)
@@ -451,7 +467,10 @@ class InviteCompletion(
         if (string.IsNullOrEmpty(entryResolution.RecipientProviderKey))
         {
             return ResolveEmailTargetedIdentity(
-                new AuthenticatedProvider(principal, provider, canonical), entryResolution.InvitedEmail, new AssuranceEvidence(assurance, authenticatedAt));
+                new AuthenticatedProvider(principal, provider, canonical),
+                entryResolution.InvitedEmail,
+                new AssuranceEvidence(assurance, authenticatedAt),
+                entryResolution.Invite.RequireVerifiedEmail);
         }
 
         if (!provider.InvitationIdentityBindingCompletionEnabled)
@@ -504,9 +523,10 @@ class InviteCompletion(
 
         var authenticatedEmail = ResolveAuthenticatedEmail(principal);
 
-        // An invitation is otherwise a pure bearer link - anyone with the URL could sign in with their
-        // own account and be provisioned as the invited user. Bind the invite to its intended recipient by
-        // requiring provider-supplied authenticated-session email evidence to match the invited email.
+        // An invitation is a bearer link: anyone with the URL could sign in with their own account and be
+        // provisioned as the invited user, and the link stops working once it has been used. A deployment may
+        // opt into binding the invite to its intended recipient (Invite.RequireVerifiedEmail), which requires
+        // provider-supplied authenticated-session email evidence to match the invited email.
         var binding = EvaluateInvitedEmailBinding(context, principal, inviteToken, authenticatedEmail);
         if (binding == InviteExchangeResult.EmailUnavailable)
         {
@@ -595,6 +615,12 @@ class InviteCompletion(
     /// </remarks>
     InviteExchangeResult EvaluateInvitedEmailBinding(HttpContext context, ClaimsPrincipal principal, string inviteToken, AuthenticatedEmail authenticated)
     {
+        if (config.CurrentValue.Invite?.RequireVerifiedEmail != true)
+        {
+            // Strict recipient binding is opt-in: the capability alone authorizes its one completion.
+            return InviteExchangeResult.Success;
+        }
+
         if (!TryGetInvitedEmail(inviteToken, out var invitedEmail))
         {
             // The invite does not target a specific email - there is nothing to bind against.

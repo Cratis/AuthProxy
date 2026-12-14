@@ -1241,35 +1241,48 @@ public static partial class AuthProxyExtensions
         builder.WithEnvironment($"{ConfigPrefix}__Invite__MatchingTenantInvitationDestination", destination.ToString());
 
     /// <summary>
-    /// Binds an invitation to the address it was issued to, so only the invited recipient can redeem it.
-    /// AuthProxy reads <paramref name="emailClaim"/> from the validated invite token and compares it against the
-    /// email evidence the identity provider supplied for the signed-in session, before the second-stage exchange runs.
+    /// Names the claim of the invite token that carries the address the invitation was issued to and, when
+    /// <paramref name="requireVerifiedEmail"/> is set, binds the invitation to it so only an account that has
+    /// verified that address can redeem it. AuthProxy reads <paramref name="emailClaim"/> from the validated invite
+    /// token and compares it against the email evidence the identity provider supplied for the signed-in session,
+    /// before the second-stage exchange runs.
     /// </summary>
     /// <typeparam name="T">The resource type (must support environment variables).</typeparam>
     /// <param name="builder">The resource builder.</param>
     /// <param name="emailClaim">
     /// Claim in the invite token that carries the invited email address.
-    /// Pass an empty string to leave recipient binding off.
+    /// Pass an empty string to leave the claim unnamed.
+    /// </param>
+    /// <param name="requireVerifiedEmail">
+    /// <see langword="true"/> to require the signing-in account to prove ownership of the invited address.
+    /// Defaults to <see langword="false"/>: the invited address and the account that accepts are independent.
     /// </param>
     /// <returns>The same <see cref="IResourceBuilder{T}"/> for chaining.</returns>
     /// <remarks>
-    /// Compose this after either <c language="text">WithInvite</c> overload. When the provider offers no usable address, AuthProxy
+    /// Compose this after either <c language="text">WithInvite</c> overload. With <paramref name="requireVerifiedEmail"/>
+    /// set and when the provider offers no usable address, AuthProxy
     /// rejects the invite with <c language="text">invitation-email-unavailable.html</c>; when the address differs from the invited
     /// one — or the provider explicitly reports <c language="text">email_verified=false</c> — it rejects with
     /// <c language="text">invitation-email-mismatch.html</c>.
     /// <para>
-    /// Not calling this method, or passing an empty claim, writes nothing and retains the released default of no
-    /// recipient binding: any authenticated subject holding the invite token can redeem it.
+    /// Without <paramref name="requireVerifiedEmail"/> any authenticated subject holding the invite token can redeem
+    /// it, once: the link stops working as soon as the invitation has been used, revoked or has expired.
     /// </para>
     /// </remarks>
     public static IResourceBuilder<T> WithInviteEmailBinding<T>(
         this IResourceBuilder<T> builder,
-        string emailClaim)
+        string emailClaim,
+        bool requireVerifiedEmail = false)
         where T : IResourceWithEnvironment
     {
         if (!string.IsNullOrEmpty(emailClaim))
         {
             builder.WithEnvironment($"{ConfigPrefix}__Invite__EmailClaim", emailClaim);
+        }
+
+        if (requireVerifiedEmail)
+        {
+            builder.WithEnvironment($"{ConfigPrefix}__Invite__RequireVerifiedEmail", "true");
         }
 
         return builder;

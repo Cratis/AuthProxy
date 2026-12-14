@@ -389,7 +389,7 @@ authproxy.WithSignedInvitationAttestations(
 ```
 
 Load `invitationSigningKey` from a secret provider and configure the invitation authority with only the matching
-public key. Signed attestations also require recipient binding — call
+public key. Signed attestations also name the invited recipient — call
 [`WithInviteEmailBinding`](#binding-an-invitation-to-the-invited-email) with a non-empty claim and pass a
 `tenantClaim` to `WithInvite`, or AuthProxy fails options validation at startup. See
 [Invitation to Organization](../configuration/lobby/invitation-to-organization.md) for the claims,
@@ -530,21 +530,25 @@ cookies, and sessions are unchanged.
 
 ### Binding an invitation to the invited email
 
-By default an invite is a bearer token: any subject who signs in holding it can redeem it. To bind it to the
-address it was issued to, name the claim in the invite token that carries that address:
+By default an invite is a single-use bearer link: any subject who signs in holding it can redeem it, with any
+account, until it has been used, revoked or has expired. The invited address and the account's address are
+independent. To bind it to the address it was issued to, name the claim in the invite token that carries that
+address and require verification:
 
 ```csharp
-authproxy.WithInviteEmailBinding("invited_email");
+authproxy.WithInviteEmailBinding("invited_email", requireVerifiedEmail: true);
 ```
 
-Compose this after either `WithInvite` overload. AuthProxy then compares that claim against the email evidence
+Compose this after either `WithInvite` overload. The signed protocol needs the claim named even without
+`requireVerifiedEmail`; `requireVerifiedEmail: true` writes `Cratis__AuthProxy__Invite__RequireVerifiedEmail`.
+AuthProxy then compares that claim against the email evidence
 the identity provider supplied for the signed-in session, before the second-stage exchange runs. When the
 provider offers no usable address, the invite is rejected with `invitation-email-unavailable.html`; when the
 address differs from the invited one — or the provider explicitly reports `email_verified=false` — with
 `invitation-email-mismatch.html`.
 
-Omitting the call, or passing an empty claim, writes nothing and retains the released default of no recipient
-binding.
+Without `requireVerifiedEmail` no recipient binding is enforced; omitting the call, or passing an empty claim,
+writes nothing.
 
 ### Claim forwarding
 

@@ -32,6 +32,12 @@ public class an_invite_exchange : Specification
     protected virtual string InviteEmailClaim => string.Empty;
 
     /// <summary>
+    /// Gets a value indicating whether strict recipient binding is on. The binding specs in this folder exercise
+    /// the opt-in, so it is on whenever a claim is named; specs for the default override it to <see langword="false"/>.
+    /// </summary>
+    protected virtual bool RequireVerifiedEmail => !string.IsNullOrEmpty(InviteEmailClaim);
+
+    /// <summary>
     /// Configures authentication providers needed by a concrete exchange specification.
     /// </summary>
     /// <param name="configuration">The root configuration to enrich.</param>
@@ -71,6 +77,7 @@ public class an_invite_exchange : Specification
                 Audience = Audience,
                 ExchangeUrl = ExchangeUrl,
                 EmailClaim = InviteEmailClaim,
+                RequireVerifiedEmail = RequireVerifiedEmail,
             }
         };
         ConfigureAuthentication(config);

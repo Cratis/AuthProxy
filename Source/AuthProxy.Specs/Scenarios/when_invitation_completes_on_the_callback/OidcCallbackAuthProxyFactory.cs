@@ -95,6 +95,12 @@ public class OidcCallbackAuthProxyFactory : WebApplicationFactory<Program>
 
     public (RsaSecurityKey PrivateKey, string PublicKeyPem) InviteKeyPair { get; } = TokenFixture.GenerateKeyPair();
 
+    /// <summary>
+    /// Gets or sets a value indicating whether the proxy runs with strict recipient binding
+    /// (<c language="text">Invite:RequireVerifiedEmail</c>). Must be set before the first request builds the host.
+    /// </summary>
+    public bool RequireVerifiedEmail { get; set; } = true;
+
     public int ExchangeCallCount
     {
         get
@@ -274,6 +280,7 @@ public class OidcCallbackAuthProxyFactory : WebApplicationFactory<Program>
             [$"{C.AuthProxy.SectionKey}:Invite:ExchangeUrl"] = ExchangeUrl,
             [$"{C.AuthProxy.SectionKey}:Invite:StageUrl"] = StageUrl,
             [$"{C.AuthProxy.SectionKey}:Invite:EmailClaim"] = "email",
+            [$"{C.AuthProxy.SectionKey}:Invite:RequireVerifiedEmail"] = RequireVerifiedEmail ? "true" : "false",
             [$"{C.AuthProxy.SectionKey}:Invite:TenantClaim"] = TenantClaim,
             [$"{C.AuthProxy.SectionKey}:Invite:Lobby:Frontend:BaseUrl"] = LobbyUrl,
             [$"{C.AuthProxy.SectionKey}:Invite:MatchingTenantInvitationDestination"] = nameof(C.InvitationCompletionDestination.Lobby),

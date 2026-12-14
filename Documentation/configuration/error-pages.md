@@ -173,7 +173,7 @@ If you prefer to redirect users to a custom URL instead of serving this page, co
 
 ### `invitation-email-unavailable.html`
 
-Served during Phase 2 when `Invite.EmailClaim` binds the invitation to an address but the identity provider
+Served during Phase 2 when `Invite.RequireVerifiedEmail` binds the invitation to its `Invite.EmailClaim` address but the identity provider
 supplied no authenticated-session email address. This is not evidence that the invitee used the wrong account;
 it means AuthProxy has no address to compare. Customize this page to help the user choose a provider or account
 that exposes an address.

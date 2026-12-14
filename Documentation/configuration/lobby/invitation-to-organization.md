@@ -19,8 +19,10 @@ destination let the user continue directly into the application instead of being
    challenge state. A browser can carry the values but cannot author or substitute them.
 4. After login, AuthProxy **re-validates the token** (signature, issuer, audience, and lifetime), the protected
    pending state, and the provider challenge binding.
-5. AuthProxy requires one canonical provider identity, one provider-derived email with an exact verified value
-   of `true`, one provider-derived assurance value, and the authentication-ticket issue time.
+5. AuthProxy requires one canonical provider identity, one provider-derived assurance value, and the
+   authentication-ticket issue time. When `Invite.RequireVerifiedEmail` is enabled it also requires one
+   provider-derived email with an exact verified value of `true` that equals the invited address. By default it
+   does not: the invitation capability is the recipient authority, and any account may complete it once.
 6. AuthProxy calls `Invite.ExchangeUrl` with a signed `invite-complete` attestation. The JSON body contains only
    the opaque transaction ID; the browser and request body never supply identity authority.
 7. AuthProxy compares the configured `Invite.TenantClaim` from the token with the tenant resolved for the request.
@@ -72,6 +74,7 @@ is configured. The matching-tenant enum does not change those rows of the shared
 | `TenantClaim` | `string` | Claim in the invite token that contains the tenant ID observed for routing. Equality with the resolved tenant does not identify the invitation issuer. |
 | `MatchingTenantInvitationDestination` | `InvitationCompletionDestination` | Destination for matching tenant values. `ReturnUrl` is the default; use `Lobby` to select `Lobby.Frontend.BaseUrl`. |
 | `EmailClaim` | `string` | Claim in the invite token that contains the invited email. Required by the signed protocol. |
+| `RequireVerifiedEmail` | `bool` | Defaults to `false`. When `true`, the account that accepts the invitation must prove ownership of the invited address (see [Binding the invitation to its recipient](#binding-the-invitation-to-its-recipient)). Requires `EmailClaim`. |
 | `Attestation.Issuer` | `string` | Exact issuer the invitation authority validates. |
 | `Attestation.Audience` | `string` | Exact invitation-authority audience. |
 | `Attestation.ActiveKeyId` | `string` | Key ID used for newly signed attestations. |
@@ -102,7 +105,8 @@ The completion call uses `Authorization: Bearer <complete-attestation>` and a bo
 Both RS256 JWTs require `kid`, `iss`, `aud`, `jti`, `iat`, `nbf`, and `exp`. They bind `purpose`, `tenant_id`,
 `invitation_id`, `invitation_transaction`, `invitation_challenge`, and `capability_hash`. Every completion
 attestation additionally carries `provider_key`, `provider_issuer`, `provider_subject`, `assurance`, and
-`authenticated_at`. Email-targeted completion also carries `email` and `email_verified=true`.
+`authenticated_at`. Completion of an email-targeted invitation carries `email` and `email_verified=true` only when
+`Invite.RequireVerifiedEmail` is enabled; by default it carries neither.
 
 The same Lobby invitation authority owns both endpoints. It must independently validate the raw invitation during staging, compare its exact SHA-256
 hash to `capability_hash`, persist no raw capability, and atomically consume the transaction and complete-attestation
@@ -110,9 +114,11 @@ hash to `capability_hash`, persist no raw capability, and atomically consume the
 invitation, transaction, challenge, or capability hash.
 
 Configure [canonical federated identity](../authentication.md#canonical-federated-identity) for every provider.
-The selected email, verification, and assurance claim types must name provider-derived claims. Missing, duplicate,
-empty, unverified, or ambiguous evidence fails closed before the completion endpoint is called.
-Set `CanonicalIdentity.InvitationCompletionEnabled=true` only for providers that can supply that evidence. Signed
+The selected assurance claim type (and, with `Invite.RequireVerifiedEmail`, the email and verification claim types)
+must name provider-derived claims. Missing, duplicate, empty, unverified, or ambiguous evidence fails closed before
+the completion endpoint is called.
+Set `CanonicalIdentity.InvitationCompletionEnabled=true` for every provider that may complete an invitation; with
+`Invite.RequireVerifiedEmail` only for providers that can supply verified email evidence. Signed
 invitation provider selection hides every other provider while leaving it available for ordinary sign-in. Microsoft
 Entra commonly omits `email_verified`; do not enable it unless the tenant maps an equivalent trustworthy custom
 claim and configures its exact claim type. AuthProxy never promotes `email` or `preferred_username` to verified
@@ -131,7 +137,22 @@ assurance, and authentication time without inventing email evidence. The invitat
 for independently recomputing the opaque binding and comparing it to the staged capability before atomic
 consumption. Enable this route with
 `CanonicalIdentity.InvitationIdentityBindingCompletionEnabled=true`; email-targeted invitations continue to require
-`InvitationCompletionEnabled=true` and exact verified-email evidence.
+`InvitationCompletionEnabled=true` and, with `Invite.RequireVerifiedEmail`, exact verified-email evidence.
+
+### Binding the invitation to its recipient
+
+By default the invited address and the account that accepts the invitation are independent. The invitation link is
+a single-use capability: whoever holds it may accept it with any account they sign in with, until the invitation
+has been used, revoked or has expired. The invited address is still carried in the capability and shown to the
+invitation authority; it is not compared with the provider's account.
+
+Set `Invite.RequireVerifiedEmail=true` to make the link useless to anyone but the invited person. AuthProxy then
+refuses the completion unless the provider supplies exactly one well-formed address that is explicitly verified
+(`email_verified=true`) and equals the invited address, serving `invitation-email-mismatch.html` or
+`invitation-email-unavailable.html`. The signed completion attestation then carries `email` and
+`email_verified=true`, and an invitation authority that sets its own recipient requirement compares them. Choose it
+when the link can leak (forwarded mail, shared inboxes) and every invitee has a provider account with that
+address verified.
 
 For Microsoft Entra identity-bound invitations, configure a tenant-specific authority and
 `CanonicalIdentity.SubjectClaimType=oid`. The framework-validated tenant issuer plus immutable object ID is the

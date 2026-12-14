@@ -1,0 +1,26 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+namespace Cratis.AuthProxy.Invites.for_InviteMiddleware.when_binding_the_invite_to_the_invited_email;
+
+/// <summary>
+/// The email claim is configured and the invitation carries one, but strict binding is not enabled. The link
+/// is the authority, so an account with another address redeems it.
+/// </summary>
+public class and_binding_is_not_required : given.an_invite_exchange
+{
+    protected override string InviteEmailClaim => "email";
+    protected override bool RequireVerifiedEmail => false;
+
+    void Establish()
+    {
+        GivenAuthenticatedUserWith(new Claim("email", "someone-else@example.com"), new Claim("email_verified", "true"));
+        GivenPendingInviteCookie(CreateSignedToken(claims: [new Claim("email", "invited@example.com")]));
+    }
+
+    async Task Because() => await _middleware.InvokeAsync(_context);
+
+    [Fact] void should_forward_to_the_exchange_endpoint() => _exchangeCalled.ShouldBeTrue();
+    [Fact] void should_not_serve_the_invitation_email_mismatch_page() =>
+        _errorPageProvider.DidNotReceive().WriteErrorPageAsync(_context, WellKnownPageNames.InvitationEmailMismatch, Arg.Any<int>(), Arg.Any<IReadOnlyDictionary<string, string>>());
+}
