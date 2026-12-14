@@ -57,6 +57,11 @@ public class IdentityDetailsResolver(
     const string CacheKeyPurpose = "IdentityDetails";
 
     /// <summary>
+    /// The purpose the per-account generation of remembered results is kept under.
+    /// </summary>
+    const string EpochKeyPurpose = "IdentityEpoch";
+
+    /// <summary>
     /// The purpose the roles a caller's role sources added are remembered under.
     /// </summary>
     const string RolesKeyPurpose = "ServiceRoles";
@@ -65,6 +70,12 @@ public class IdentityDetailsResolver(
     /// The label a denial is logged under when the request never reached a service to be refused by one.
     /// </summary>
     const string ResolutionQueueLabel = "identity-resolution";
+
+    /// <summary>
+    /// How long a generation is kept after it was last read. It has to outlive everything remembered under the
+    /// previous generation, or a lapsed generation would bring such an entry back.
+    /// </summary>
+    static readonly TimeSpan _epochLifetime = TimeSpan.FromDays(1);
 
     static readonly JsonSerializerOptions _cookieSerializerOptions = new()
     {
@@ -91,6 +102,31 @@ public class IdentityDetailsResolver(
         }
 
         return result;
+    }
+
+    /// <inheritdoc/>
+    public void Forget(HttpContext context, ClientPrincipal principal)
+    {
+        // The sealed record and the readable cookie are the caller's: they go whether or not the account can be named.
+        // A cookie the request does not carry is left alone: expiring it would only add to a response that already
+        // sets the session and clears the handshake, and the callback's headers have a budget.
+        if (context.Request.Cookies.ContainsKey(Cookies.IdentityAuthorization))
+        {
+            authorizationCache.Clear(context);
+        }
+
+        if (context.Request.Cookies.ContainsKey(Cookies.Identity))
+        {
+            ExpireIdentityCookie(context);
+        }
+
+        // What the proxy remembers in memory is keyed by account, tenant and the generation current when it was
+        // stored. The tenant is not known where an invitation completes, so the account's generation moves on
+        // instead: nothing stored under the old one is ever asked for again, in any tenant.
+        if (IdentityAccountBinding.TryCreate(principal, config.CurrentValue.Authentication.TotalProviderCount, out var account))
+        {
+            memoryCache.Set(EpochKey(account), Guid.NewGuid().ToString("N"), new MemoryCacheEntryOptions { SlidingExpiration = _epochLifetime });
+        }
     }
 
     /// <summary>
@@ -209,6 +245,9 @@ public class IdentityDetailsResolver(
             ExpireIdentityCookie(context);
         }
     }
+
+    static IdentityAccountTenantKey EpochKey(IdentityAccountBinding account) =>
+        IdentityAccountTenantKey.Create(EpochKeyPurpose, account, string.Empty);
 
     /// <summary>
     /// Expires the readable identity cookie so a refused caller stops carrying an authorized-looking one.
@@ -487,7 +526,8 @@ public class IdentityDetailsResolver(
 
         // A remembered result proves only the Required service set it was produced under. A mode change
         // must ask the newly Required services, never seal an earlier BestEffort admission as verification.
-        var cachePurpose = CacheKeyPurpose + JsonSerializer.Serialize(requiredServices);
+        var epoch = hasReusableBinding && onBehalf is null ? EpochOf(account) : string.Empty;
+        var cachePurpose = CacheKeyPurpose + epoch + JsonSerializer.Serialize(requiredServices);
 
         return new ResolutionState
         {
@@ -502,10 +542,13 @@ public class IdentityDetailsResolver(
             OnBehalf = onBehalf,
             RequiredServices = requiredServices,
             RoleServices = RoleServices(current, onBehalf),
-            RolesKey = hasReusableBinding && onBehalf is null ? IdentityAccountTenantKey.Create(RolesKeyPurpose, account, tenantId) : null,
+            RolesKey = hasReusableBinding && onBehalf is null ? IdentityAccountTenantKey.Create(RolesKeyPurpose + epoch, account, tenantId) : null,
             Activity = activity
         };
     }
+
+    string EpochOf(IdentityAccountBinding account) =>
+        memoryCache.TryGetValue(EpochKey(account), out string? epoch) && epoch is not null ? epoch : string.Empty;
 
     bool SealedRecordAdmits(ResolutionState state)
     {
