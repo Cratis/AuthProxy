@@ -6,10 +6,10 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Cratis -->
-    <PackageVersion Include="Cratis.Arc.Core" Version="25.24.0" />
+    <PackageVersion Include="Cratis.Arc.Core" Version="25.62.0" />
     <!-- Specifications 5 needs the generator fix in Fundamentals 7.26.1; Arc.Core resolves 7.23.0 transitively. -->
-    <PackageVersion Include="Cratis.Fundamentals" Version="7.36.1" />
-    <PackageVersion Include="Cratis.OpenTelemetry" Version="7.36.1" />
+    <PackageVersion Include="Cratis.Fundamentals" Version="7.38.0" />
+    <PackageVersion Include="Cratis.OpenTelemetry" Version="7.38.0" />
     <!-- Microsoft -->
     <PackageVersion Include="Aspire.Hosting" Version="13.6.5" />
     <PackageVersion Include="Aspire.Hosting.NodeJs" Version="9.5.2" />
@@ -25,18 +25,18 @@
     <PackageVersion Include="MessagePack" Version="2.5.307" />
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <!-- System -->
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <!-- Third Party -->
     <PackageVersion Include="Yarp.ReverseProxy" Version="2.3.0" />
     <PackageVersion Include="StackExchange.Redis" Version="2.7.27" />
     <!-- Analysis -->
     <PackageVersion Include="StyleCop.Analyzers" Version="1.2.0-beta.556" NoWarn="NU5104" />
-    <PackageVersion Include="Roslynator.Analyzers" Version="5.0.1" />
-    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.344" />
+    <PackageVersion Include="Roslynator.Analyzers" Version="5.1.0" />
+    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.357" />
     <!-- Specifications -->
     <PackageVersion Include="Testcontainers.Redis" Version="4.17.0" />
-    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.1.0" />
     <PackageVersion Include="Cratis.Specifications.XUnit.v3" Version="5.3.0" />
     <PackageVersion Include="xunit.v3.mtp-off" Version="4.0.4" />
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
