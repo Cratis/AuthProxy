@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.AuthProxy.ErrorPages;
+using Cratis.AuthProxy.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
 using C = Cratis.AuthProxy.Configuration;
@@ -138,6 +139,7 @@ static class InviteCallbackCompletion
         // replays a stale pending-invitation cookie - or navigates back to the invitation URL - is
         // recognized as already answered instead of being offered provider selection or a second exchange.
         InvitationAuthenticationState.MarkCompleted(context.Properties!, inviteToken);
+        CompletedInvitationIdentity.Forget(httpContext, httpContext.BuildClientPrincipal(context.Principal!, context.Scheme.Name, context.Properties));
         logger.InvitationCompletedOnCallback(context.Scheme.Name);
 
         if (completion.TryResolveLobbyRedirect(httpContext, inviteToken, out var lobbyRedirectUrl))

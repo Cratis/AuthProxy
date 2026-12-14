@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Cratis.AuthProxy.Authentication;
 using Cratis.AuthProxy.ErrorPages;
+using Cratis.AuthProxy.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
@@ -703,6 +704,11 @@ public class InviteMiddleware(
         if (await TryAnswerExchangeRefusal(context, exchangeResult))
         {
             return;
+        }
+
+        if (exchangeResult == InviteExchangeResult.Success)
+        {
+            CompletedInvitationIdentity.Forget(context, context.BuildActorClientPrincipal());
         }
 
         if (exchangeResult == InviteExchangeResult.Success
