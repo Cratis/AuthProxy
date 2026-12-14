@@ -113,6 +113,7 @@ Ante is the party that mints the envelope and builds this address; see
 | `TenantClaim` | `string` | Claim containing the tenant observed for invitation routing. Required by the signed protocol. Equality with the resolved tenant does not identify the invitation issuer. |
 | `MatchingTenantInvitationDestination` | `InvitationCompletionDestination` | Set to `Lobby` so a matching tenant still enters the organization-creation journey. |
 | `EmailClaim` | `string` | Claim type used by the exclusive email-recipient mode. The signed capability must contain exactly one value of this claim or the immutable provider-binding pair, never both. |
+| `RequireVerifiedEmail` | `bool` | Defaults to `false`: the invitation link is the recipient authority and the account that accepts it need not own the invited address. Set `true` to require the signing-in account to prove ownership of the invited address. Requires `EmailClaim`. See [Binding the invitation to its recipient](invitation-to-organization.md#binding-the-invitation-to-its-recipient). |
 | `Attestation` | `object` | RS256 issuer, audience, active key, private signing-key set, and 10–60-second lifetime used for the two internal calls. |
 | `SubjectAlreadyExistsUrl` | `string` | Redirect target when the exchange endpoint returns HTTP 409. Leave empty to serve `invitation-subject-already-exists.html`. |
 | `AppendInvitationIdToQueryString` | `bool` | Appends `jti` from the invite token to the lobby redirect URL when enabled. |
@@ -170,8 +171,8 @@ AuthProxy serves dedicated pages for each invitation error:
 | `invitation-invalid.html` | The token is malformed or has an invalid signature. | 401 |
 | `invitation-select-provider.html` | The token is valid and multiple identity providers are configured. | 200 |
 | `invitation-subject-already-exists.html` | The authenticated subject is already associated with an existing account. | 409 |
-| `invitation-email-unavailable.html` | The invitation is bound to an email (signed email-recipient mode, or legacy unsigned mode with email binding), but the provider supplied no authenticated-session address. | 403 |
-| `invitation-email-mismatch.html` | The invitation is bound to an email, and the provider supplied another address or did not verify it. In signed email-recipient mode, the session must carry exactly one `email_verified` claim that parses as `true`; a missing, duplicate, malformed or `false` claim is a mismatch. In legacy unsigned mode with email binding, only an explicit `email_verified=false` is rejected. | 403 |
+| `invitation-email-unavailable.html` | `Invite.RequireVerifiedEmail` is enabled and the invitation is bound to an email (signed email-recipient mode, or legacy unsigned mode with email binding), but the provider supplied no authenticated-session address. | 403 |
+| `invitation-email-mismatch.html` | `Invite.RequireVerifiedEmail` is enabled, the invitation is bound to an email, and the provider supplied another address or did not verify it. In signed email-recipient mode, the session must carry exactly one `email_verified` claim that parses as `true`; a missing, duplicate, malformed or `false` claim is a mismatch. In legacy unsigned mode with email binding, only an explicit `email_verified=false` is rejected. | 403 |
 
 See [Error pages](../error-pages.md) for customization details and
 [Custom Invitation Provider-Selection Page](../invitation-provider-selection.md) for a full branded

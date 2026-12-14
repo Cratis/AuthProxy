@@ -55,6 +55,13 @@ sealed class InviteConfigurationValidator : IValidateOptions<C.AuthProxy>
                 "A Lobby frontend URL is required when matching-tenant invitations redirect to Lobby.");
         }
 
+        if (invite.RequireVerifiedEmail && string.IsNullOrWhiteSpace(invite.EmailClaim))
+        {
+            failures.Add(
+                "Invite.RequireVerifiedEmail is enabled but Invite.EmailClaim is not configured. " +
+                "The invited address is read from the invitation capability's email claim.");
+        }
+
         ValidateMetadata(invite, failures);
 
         return failures.Count == 0

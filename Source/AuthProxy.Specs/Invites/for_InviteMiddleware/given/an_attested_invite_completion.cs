@@ -38,6 +38,9 @@ public class an_attested_invite_completion : Specification
     protected virtual bool InvitationCompletionEnabled => true;
     protected virtual bool InvitationIdentityBindingCompletionEnabled => false;
     protected virtual bool IncludeVerifiedEmailClaims => true;
+
+    /// <summary>Gets a value indicating whether strict recipient binding is on; the default is off, these specs cover the opt-in.</summary>
+    protected virtual bool RequireVerifiedEmail => true;
     protected virtual IReadOnlyList<Claim> InvitationClaims => [new(InvitationAttestationClaims.Email, Email)];
 
     /// <summary>Gets the challenge the established session actually answered.</summary>
@@ -67,6 +70,7 @@ public class an_attested_invite_completion : Specification
                 Audience = InviteAudience,
                 TenantClaim = InvitationAttestationClaims.TenantId,
                 EmailClaim = emailClaim,
+                RequireVerifiedEmail = RequireVerifiedEmail,
                 ExchangeUrl = ExchangeUrl,
                 StageUrl = "https://lobby.example.com/_invite/stage",
                 Attestation = new C.InvitationAttestation(),

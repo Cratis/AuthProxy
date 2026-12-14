@@ -102,9 +102,11 @@ public class Invite
     /// <summary>
     /// Gets or sets the claim name in the invite token that holds the email address for which the invitation
     /// was issued. An empty value disables AuthProxy's email-binding enforcement. When configured and present
-    /// in a validated invite token, AuthProxy compares it with provider-supplied email evidence from the
-    /// authenticated session before the Phase-2 exchange. The provider-supplied address and its reported
-    /// verification status are forwarded to the exchange endpoint regardless of this setting.
+    /// in a validated invite token and <see cref="RequireVerifiedEmail"/> is enabled, AuthProxy compares it
+    /// with provider-supplied email evidence from the authenticated session before the Phase-2 exchange.
+    /// The provider-supplied address and its reported verification status are forwarded to the exchange
+    /// endpoint regardless of this setting. The signed protocol still requires the claim, because it names
+    /// the invited recipient to the invitation authority.
     /// </summary>
     /// <remarks>
     /// AuthProxy reads the address from <c language="text">email</c>, then <c language="text">ClaimTypes.Email</c>, and finally
@@ -122,6 +124,21 @@ public class Invite
     /// </para>
     /// </remarks>
     public string EmailClaim { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the account that accepts an invitation must prove ownership of the
+    /// invited address. Defaults to <see langword="false"/>.
+    /// </summary>
+    /// <remarks>
+    /// By default the invitation capability is the only recipient authority: whoever holds the link may accept it,
+    /// with any account they sign in with, and only until the invitation has been used, revoked or has expired.
+    /// The invited address and the account's address are independent. When enabled, the provider must supply
+    /// exactly one well-formed address that is explicitly verified and equals the invited address (compared
+    /// case-insensitively), otherwise the invitation is refused with <c language="text">invitation-email-mismatch.html</c>
+    /// or <c language="text">invitation-email-unavailable.html</c>, and the signed attestation carries the verified
+    /// address for the invitation authority to compare. Enabling it also requires <see cref="EmailClaim"/>.
+    /// </remarks>
+    public bool RequireVerifiedEmail { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the invitation ID from the invite token (<c language="text">jti</c>)
