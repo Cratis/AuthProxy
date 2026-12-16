@@ -29,7 +29,7 @@ public sealed class ForwardedIdentitySigningConfigurationValidator : IValidateOp
             if (key is null) continue;
             foreach (var existing in services)
             {
-                if (SameSecret(existing.Key, key) && !IsAlias(existing.Key, key, existing.Service.Backend, service.Backend))
+                if (SharesMaterialOrV2KeyId(existing.Key, key) && !IsAlias(existing.Key, key, existing.Service.Backend, service.Backend))
                 {
                     failures.Add($"{existing.Path}:ForwardedIdentity; {path}:ForwardedIdentity");
                 }
@@ -49,7 +49,7 @@ public sealed class ForwardedIdentitySigningConfigurationValidator : IValidateOp
         if (key is null) return;
         foreach (var service in services)
         {
-            if (SameSecret(service.Key, key) && !IsOwnBackend(service.Key, key, service.Service.Backend, selection.TenantsEndpoint))
+            if (SharesMaterialOrV2KeyId(service.Key, key) && !IsOwnBackend(service.Key, key, service.Service.Backend, selection.TenantsEndpoint))
             {
                 failures.Add($"{service.Path}:ForwardedIdentity; {path}:ForwardedIdentity");
             }
@@ -64,7 +64,8 @@ public sealed class ForwardedIdentitySigningConfigurationValidator : IValidateOp
         return null;
     }
 
-    static bool SameSecret(ForwardedIdentitySigningKey first, ForwardedIdentitySigningKey second) =>
+    static bool SharesMaterialOrV2KeyId(ForwardedIdentitySigningKey first, ForwardedIdentitySigningKey second) =>
+        (first.Version == "v2" && second.Version == "v2" && string.Equals(first.KeyId, second.KeyId, StringComparison.Ordinal)) ||
         CryptographicOperations.FixedTimeEquals(first.Secret.Span, second.Secret.Span);
 
     static bool IsAlias(ForwardedIdentitySigningKey first, ForwardedIdentitySigningKey second, C.ServiceEndpoint? firstBackend, C.ServiceEndpoint? secondBackend) =>
