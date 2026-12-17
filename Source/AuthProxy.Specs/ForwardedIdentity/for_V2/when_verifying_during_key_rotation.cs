@@ -41,6 +41,7 @@ public class when_verifying_during_key_rotation : Specification
         var remainingKeys = new Dictionary<string, byte[]>(StringComparer.Ordinal) { [newKeyId] = newKey.ExportSubjectPublicKeyInfo() };
         var overlappingKeys = new Dictionary<string, byte[]>(remainingKeys, StringComparer.Ordinal) { [oldKeyId] = oldKey.ExportSubjectPublicKeyInfo() };
         _duringOverlap = new(fixture.Settings.Audience, fixture.Settings.TenantHeader, overlappingKeys, now);
+
         // Verify the same fresh proofs against the reduced set without carrying over replay state.
         _afterRemoval = new(fixture.Settings.Audience, fixture.Settings.TenantHeader, remainingKeys, now);
     }

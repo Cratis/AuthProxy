@@ -17,7 +17,7 @@ namespace Cratis.AuthProxy.ForwardedIdentity.for_V2;
 /// <param name="tenantHeader">The receiver's configured tenant header.</param>
 /// <param name="publicKeys">The receiver's verification keys by key identifier.</param>
 /// <param name="now">The receiver's fixed clock, when specified.</param>
-sealed partial class BrowserProofVerifier(string audience, string tenantHeader, IReadOnlyDictionary<string, byte[]> publicKeys, DateTimeOffset? now = null)
+internal sealed partial class BrowserProofVerifier(string audience, string tenantHeader, IReadOnlyDictionary<string, byte[]> publicKeys, DateTimeOffset? now = null)
 {
     static readonly string[] _context = ["x-cratis-credential-kind", "x-cratis-credential-id", "x-cratis-issuer", "x-cratis-subject", "x-cratis-idp", "x-cratis-auth-time", "x-cratis-acr", "x-cratis-amr", "x-cratis-act", "x-cratis-grant-id", "x-cratis-policy-epoch", "x-cratis-sender-binding", "x-cratis-bearer-sha256"];
     static readonly string[] _routing = ["x-cratis-token-client-id", "x-cratis-token-scope", "x-cratis-tenant-id", "tenant-id", "x-cratis-microservice", "service-id"];
