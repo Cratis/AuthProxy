@@ -20,7 +20,10 @@ public class ForwardedIdentitySigning
     /// <summary>Gets or sets the audience expected by the receiving application.</summary>
     public string Audience { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the identifier of the shared signing key.</summary>
+    /// <summary>
+    /// Gets or sets the signing key identifier. Across services and tenant selection, a v2 identifier
+    /// can be reused only for the same backend and audience.
+    /// </summary>
     public string KeyId { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the standard-base64 encoded, 32-byte shared secret.</summary>
