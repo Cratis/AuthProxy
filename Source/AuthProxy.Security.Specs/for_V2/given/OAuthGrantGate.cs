@@ -6,6 +6,7 @@ using Cratis.AuthProxy.Authentication;
 using Cratis.AuthProxy.Authorization;
 using Cratis.AuthProxy.BearerRoutes;
 using Cratis.AuthProxy.BearerRoutes.Introspection;
+using Cratis.AuthProxy.Rehearsals;
 using Cratis.AuthProxy.Tenancy;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
@@ -79,7 +80,7 @@ sealed class OAuthGrantGate : IDisposable
         return new JsonWebTokenHandler().CreateToken(descriptor);
     }
 
-    internal Task Invoke(string token)
+    internal Task Invoke(string token, IRehearsalSelectionLock? selectionLock = null)
     {
         Http.Request.Headers.Authorization = "Bearer " + token;
         var access = Substitute.For<IAccessPolicy>();
@@ -96,7 +97,8 @@ sealed class OAuthGrantGate : IDisposable
             Substitute.For<ITenantResolver>(),
             Forwarder,
             new ClientCredentialsTokenProtector(new EphemeralDataProtectionProvider()),
-            NullLogger<BearerRouteMiddleware>.Instance);
+            NullLogger<BearerRouteMiddleware>.Instance,
+            selectionLock: selectionLock);
         return gate.InvokeAsync(Http);
     }
 

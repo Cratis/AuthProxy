@@ -155,10 +155,16 @@ public class BearerRouteMiddleware(
         // does, and a token naming one that cannot be honored is refused rather than run in production.
         var claims = validation.Principal!.Claims.Select(_ => (_.Type, _.Value));
         var rehearsal = CredentialRehearsals.ForBearerToken(claims, identity.Scopes, identity.ClientId, route.Route, current.Rehearsals, selectionLock?.IsOpen == true);
-        if (rehearsal.IsRefused)
+        var refusal = rehearsal.Refusal;
+        if (rehearsal.Rehearsal is not null && !RehearsalHeaders.AreForwardedTo(current.Services[route.ServiceName]))
+        {
+            refusal = "rehearsal_unsupported";
+        }
+
+        if (refusal is not null)
         {
             context.Response.Headers.CacheControl = "no-store";
-            MachineResponse.Write(context, StatusCodes.Status403Forbidden, rehearsal.Refusal!);
+            MachineResponse.Write(context, StatusCodes.Status403Forbidden, refusal);
             return null;
         }
 
