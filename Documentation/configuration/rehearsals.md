@@ -50,8 +50,9 @@ because only its `v3` extension covers the rehearsal. AuthProxy refuses to start
 can confirm a selection.
 
 Rehearsal headers are forwarded only to services signed with the HMAC proof. A service that is not signed, or that uses the
-`v2` ES256 proof, receives no rehearsal headers. AuthProxy refuses bearer-route requests with a recognized rehearsal for
-these services rather than forwarding them without the rehearsal.
+`v2` ES256 proof, could not tell them from a forgery: it receives none. AuthProxy refuses bearer-route requests with a
+recognized rehearsal for these services rather than forwarding them without the rehearsal. Other requests to these
+services, such as browser sessions, on-behalf sessions and AuthProxy-issued client tokens, run in production.
 
 ### Change the operator lock without a restart
 
