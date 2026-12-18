@@ -62,6 +62,13 @@ public class ApplicationEnvironment(IConfiguration configuration)
     }
 
     /// <summary>
+    /// Determines whether a key is set to an empty value directly, which <see cref="Find"/> treats like no value.
+    /// </summary>
+    /// <param name="key">The flat environment key.</param>
+    /// <returns><see langword="true"/> when the configuration key is present and empty.</returns>
+    public bool IsSetEmpty(string key) => configuration[$"{ApplicationContractKeys.EnvironmentKey}:{key}"] is { Length: 0 };
+
+    /// <summary>
     /// Gets the value of a key the provider cannot start without.
     /// </summary>
     /// <param name="key">The flat environment key.</param>
