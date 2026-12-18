@@ -132,8 +132,7 @@ constrained. A value that is neither `true` nor `false` fails with an error nami
 
 Set `onboarding.requireVerifiedEmail` to `true` to bind each invitation to its recipient: AuthProxy then accepts
 only a sign-in whose verified email equals the invited address (the invitation token's `onboarding.emailClaim`
- claim), and adds `email` and
-`email_verified=true` to the completion attestation. Turn it on whenever Ante requires recipient email evidence
+claim), and adds `email` and `email_verified=true` to the completion attestation. Turn it on whenever Ante requires recipient email evidence
 (`Ante__Invitations__Exchange__RequireRecipientEmailEvidence`); otherwise Ante refuses every attested completion.
 It needs sign-in providers that send a verified email. GitHub OAuth does not, so an invitee who can only sign in with
 GitHub is refused. Omit the key, or set it to `false`, to leave the binding off. A value that is neither `true` nor
