@@ -70,10 +70,11 @@ public static class OnboardingTranslation
         settings.Set($"{invite}:TenantClaim", environment.Find(ApplicationContractKeys.OnboardingValue("tenantClaim")) ?? "tenant_id");
         settings.Set($"{invite}:EmailClaim", environment.Find(ApplicationContractKeys.OnboardingValue("emailClaim")) ?? "email");
         settings.Set($"{invite}:Lobby:Frontend:BaseUrl", RequireUrl("lobbyFrontendBaseUrl"));
-        var requireVerifiedEmail = OptionalBoolean(environment, "requireVerifiedEmail");
-        if (requireVerifiedEmail is not null)
+        // The contract only ever turns recipient binding on. Its settings are layered over the rest of the
+        // configuration, so writing false would silently undo a binding an operator configured directly.
+        if (OptionalBoolean(environment, "requireVerifiedEmail") == true)
         {
-            settings.Set($"{invite}:RequireVerifiedEmail", requireVerifiedEmail.Value.ToString());
+            settings.Set($"{invite}:RequireVerifiedEmail", bool.TrueString);
         }
 
         OptionalUrl("lobbyBackendBaseUrl", $"{invite}:Lobby:Backend:BaseUrl");

@@ -21,6 +21,8 @@ public class when_verified_email_is_required : given.contract_fixture
     C.AuthProxy _requiring;
     C.AuthProxy _notRequiring;
     C.AuthProxy _omitted;
+    C.AuthProxy _falseOverOperatorBinding;
+    IReadOnlyDictionary<string, string?> _fromFalse;
     IReadOnlyDictionary<string, string?> _fromJson;
     IReadOnlyDictionary<string, string?> _fromEnvironment;
     IReadOnlyDictionary<string, string?> _withoutKey;
@@ -34,7 +36,11 @@ public class when_verified_email_is_required : given.contract_fixture
         _requiring = Bind(_fromJson, json);
 
         var off = WithRequireVerifiedEmail(FromJson(), "false");
-        _notRequiring = Bind(ApplicationContractTranslator.Translate(off), off);
+        _fromFalse = ApplicationContractTranslator.Translate(off);
+        _notRequiring = Bind(_fromFalse, off);
+
+        var operatorBinding = WithSetting(off, $"{C.AuthProxy.SectionKey}:Invite:RequireVerifiedEmail", bool.TrueString);
+        _falseOverOperatorBinding = Bind(ApplicationContractTranslator.Translate(operatorBinding), operatorBinding);
 
         _withoutKey = ApplicationContractTranslator.Translate(FromJson());
         _omitted = Bind(_withoutKey, FromJson());
@@ -51,15 +57,20 @@ public class when_verified_email_is_required : given.contract_fixture
     [Fact] void should_write_the_setting() => _fromJson[Setting].ShouldEqual(bool.TrueString);
     [Fact] void should_translate_the_key_the_same_from_the_environment_variable_form() => _fromEnvironment[Setting].ShouldEqual(_fromJson[Setting]);
     [Fact] void should_not_require_a_verified_email_when_the_key_is_false() => _notRequiring.Invite!.RequireVerifiedEmail.ShouldBeFalse();
+    [Fact] void should_write_nothing_when_the_key_is_false() => _fromFalse.ContainsKey(Setting).ShouldBeFalse();
+    [Fact] void should_keep_a_binding_the_operator_configured_directly_when_the_key_is_false() => _falseOverOperatorBinding.Invite!.RequireVerifiedEmail.ShouldBeTrue();
     [Fact] void should_leave_the_setting_unset_when_the_key_is_omitted() => _withoutKey.ContainsKey(Setting).ShouldBeFalse();
     [Fact] void should_not_require_a_verified_email_when_the_key_is_omitted() => _omitted.Invite!.RequireVerifiedEmail.ShouldBeFalse();
     [Fact] void should_refuse_a_value_that_is_not_a_boolean() => _malformed.ShouldBeOfExactType<ApplicationContractException>();
     [Fact] void should_name_the_key_it_refused() => _malformed.Message.ShouldContain(ApplicationContractKeys.OnboardingValue("requireVerifiedEmail"));
 
-    static IConfiguration WithRequireVerifiedEmail(IConfiguration fixture, string value)
+    static IConfiguration WithRequireVerifiedEmail(IConfiguration fixture, string value) =>
+        WithSetting(fixture, $"{ApplicationContractKeys.EnvironmentKey}:{ApplicationContractKeys.OnboardingValue("requireVerifiedEmail")}", value);
+
+    static IConfiguration WithSetting(IConfiguration fixture, string key, string value)
     {
         var values = fixture.AsEnumerable().ToDictionary(_ => _.Key, _ => _.Value, StringComparer.OrdinalIgnoreCase);
-        values[$"{ApplicationContractKeys.EnvironmentKey}:{ApplicationContractKeys.OnboardingValue("requireVerifiedEmail")}"] = value;
+        values[key] = value;
         return new ConfigurationBuilder().AddInMemoryCollection(values).Build();
     }
 }
