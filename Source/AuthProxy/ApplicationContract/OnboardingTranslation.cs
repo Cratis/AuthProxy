@@ -72,7 +72,9 @@ public static class OnboardingTranslation
         settings.Set($"{invite}:Lobby:Frontend:BaseUrl", RequireUrl("lobbyFrontendBaseUrl"));
         // The contract only ever turns recipient binding on. Its settings are layered over the rest of the
         // configuration, so writing false would silently undo a binding an operator configured directly.
-        if (OptionalBoolean(environment, "requireVerifiedEmail") == true)
+        // An empty value would otherwise read as no key, so an empty override could hide a true configured
+        // underneath it and leave invitations unbound. Only omitting the key means "not turned on here".
+        if (OptionalBoolean(environment, "requireVerifiedEmail", refuseEmpty: true) == true)
         {
             settings.Set($"{invite}:RequireVerifiedEmail", bool.TrueString);
         }
@@ -111,10 +113,11 @@ public static class OnboardingTranslation
         }
     }
 
-    static bool? OptionalBoolean(ApplicationEnvironment environment, string key)
+    static bool? OptionalBoolean(ApplicationEnvironment environment, string key, bool refuseEmpty = false)
     {
-        var value = environment.Find(ApplicationContractKeys.OnboardingValue(key));
-        if (value is null)
+        var flatKey = ApplicationContractKeys.OnboardingValue(key);
+        var value = environment.Find(flatKey);
+        if (value is null && !(refuseEmpty && environment.IsSetEmpty(flatKey)))
         {
             return null;
         }

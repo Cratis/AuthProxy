@@ -27,6 +27,7 @@ public class when_verified_email_is_required : given.contract_fixture
     IReadOnlyDictionary<string, string?> _fromEnvironment;
     IReadOnlyDictionary<string, string?> _withoutKey;
     Exception _malformed;
+    Exception _emptiedOverTrue;
 
     async Task Because()
     {
@@ -50,6 +51,20 @@ public class when_verified_email_is_required : given.contract_fixture
             ApplicationContractTranslator.Translate(WithRequireVerifiedEmail(FromJson(), "yes, please"));
             return Task.CompletedTask;
         });
+
+        _emptiedOverTrue = await Catch.Exception(() =>
+        {
+            // Layered like a deployment: true in a settings file, emptied by an environment variable on top.
+            var emptied = new ConfigurationBuilder()
+                .AddConfiguration(WithRequireVerifiedEmail(FromJson(), "true"))
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    [$"{ApplicationContractKeys.EnvironmentKey}:{ApplicationContractKeys.OnboardingValue("requireVerifiedEmail")}"] = string.Empty
+                })
+                .Build();
+            ApplicationContractTranslator.Translate(emptied);
+            return Task.CompletedTask;
+        });
     }
 
     [Fact] void should_require_a_verified_email() => _requiring.Invite!.RequireVerifiedEmail.ShouldBeTrue();
@@ -62,6 +77,7 @@ public class when_verified_email_is_required : given.contract_fixture
     [Fact] void should_leave_the_setting_unset_when_the_key_is_omitted() => _withoutKey.ContainsKey(Setting).ShouldBeFalse();
     [Fact] void should_not_require_a_verified_email_when_the_key_is_omitted() => _omitted.Invite!.RequireVerifiedEmail.ShouldBeFalse();
     [Fact] void should_refuse_a_value_that_is_not_a_boolean() => _malformed.ShouldBeOfExactType<ApplicationContractException>();
+    [Fact] void should_refuse_an_empty_value_that_hides_a_true_underneath() => _emptiedOverTrue.ShouldBeOfExactType<ApplicationContractException>();
     [Fact] void should_name_the_key_it_refused() => _malformed.Message.ShouldContain(ApplicationContractKeys.OnboardingValue("requireVerifiedEmail"));
 
     static IConfiguration WithRequireVerifiedEmail(IConfiguration fixture, string value) =>

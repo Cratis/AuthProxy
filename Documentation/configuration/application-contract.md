@@ -141,8 +141,8 @@ It needs sign-in providers that report a verified email, which is a configuratio
 - An OpenID Connect provider must send `email_verified` for the address.
 - A GitHub provider needs its verified-email lookup. GitHub's user information alone does not establish a verified
   email, so for an invitation AuthProxy asks GitHub's email endpoint for the account's single verified primary address.
-  That takes a `verifiedEmailEndpoint` (the contract's default is `https://api.github.com/user/emails`) and the
-  `user:email` scope (in the contract's default `scopes`). It also needs `invitationCompletion`, which is on by default.
+  That takes a `verifiedEmailEndpoint` (the contract's default is `https://api.github.com/user/emails`) and an access
+  token that may read the account's email addresses, which the `user:email` scope grants (in the contract's default `scopes`). It also needs `invitationCompletion`, which is on by default.
   A GitHub provider that sets `scopes` without `user:email`, or is configured outside the contract without
   `VerifiedEmailEndpoint`, reports no verified email, and every invitee who signs in with it is refused.
 
@@ -150,7 +150,7 @@ A GitHub invitee whose verified primary address is not the invited one is refuse
 
 The key only turns binding on. Omit it, or set it to `false`, and the contract leaves `Invite:RequireVerifiedEmail` as
 it is configured elsewhere (off by default); it never turns off a binding configured directly. A value that is neither
-`true` nor `false` fails with an error naming the key.
+`true` nor `false`, including an empty one, fails with an error naming the key.
 
 With onboarding on, every provider also gets invitation completion: a canonical identity whose provider key is the
 lowercase identity and whose subject is `oid` for `EntraId`, `sub` otherwise (`sub` mapped from the GitHub user id).
