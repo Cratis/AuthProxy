@@ -25,7 +25,7 @@ internal sealed class ForwardedIdentitySigningHandler(IForwardedIdentitySigner s
             throw;
         }
 
-        request.Options.TryGetValue(BearerRouteSigningSnapshot.OptionsKey, out var snapshot);
+        request.Options.TryGetValue(ForwardedIdentitySigningSnapshot.OptionsKey, out var snapshot);
         var outcome = PrepareForwardedIdentity(request);
         if (outcome == ForwardedIdentitySigningOutcome.Refused || !HasRequiredRehearsalProof(request, snapshot, outcome))
         {
@@ -35,7 +35,7 @@ internal sealed class ForwardedIdentitySigningHandler(IForwardedIdentitySigner s
         return base.SendAsync(request, cancellationToken);
     }
 
-    static bool HasRequiredRehearsalProof(HttpRequestMessage request, BearerRouteSigningSnapshot? snapshot, ForwardedIdentitySigningOutcome outcome)
+    static bool HasRequiredRehearsalProof(HttpRequestMessage request, ForwardedIdentitySigningSnapshot? snapshot, ForwardedIdentitySigningOutcome outcome)
     {
         if (snapshot?.Rehearsal is not { } rehearsal)
         {

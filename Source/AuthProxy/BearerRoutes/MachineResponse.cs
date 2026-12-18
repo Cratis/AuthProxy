@@ -16,7 +16,7 @@ static class MachineResponse
 {
     const string ContentType = "application/json";
 
-    /// <summary>Refuses a bearer request when its rehearsal cannot be resolved or forwarded safely.</summary>
+    /// <summary>Refuses a request when its rehearsal cannot be resolved or forwarded safely.</summary>
     /// <param name="context">The current request context.</param>
     internal static void RehearsalUnsupported(HttpContext context)
     {

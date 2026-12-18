@@ -50,9 +50,9 @@ because only its `v3` extension covers the rehearsal. AuthProxy refuses to start
 can confirm a selection.
 
 Rehearsal headers are forwarded only to services signed with the HMAC proof. A service that is not signed, or that uses the
-`v2` ES256 proof, could not tell them from a forgery: it receives none. AuthProxy refuses bearer-route requests with a
-recognized rehearsal for these services rather than forwarding them without the rehearsal. Other requests to these
-services, such as browser sessions, on-behalf sessions and AuthProxy-issued client tokens, run in production.
+`v2` ES256 proof, could not tell them from a forgery: it receives none. AuthProxy refuses requests with a recognized
+rehearsal from a bearer route, an AuthProxy-issued client token, or an on-behalf session rather than forwarding them
+without the rehearsal. Ordinary browser sessions still run in production on these services.
 
 ### Change the operator lock without a restart
 
@@ -299,9 +299,10 @@ A client that is not a browser never selects a rehearsal and never sends one in 
 A bearer route's `Rehearsals` settings name the claim and the scope or role prefix it recognizes; leave either empty to
 recognize none. A token that names two rehearsals, names something that is not a rehearsal name, or names one while the
 operator lock is closed is refused with `403` and `rehearsal_ambiguous`, `rehearsal_invalid` or `rehearsal_disabled`.
-When a bearer route resolves a rehearsal but the target service does not use forwarded identity `v1`, AuthProxy returns
-`403` with `rehearsal_unsupported` and does not forward the request. The same refusal applies when the destination and
-signing settings cannot be taken from the same snapshot, or when a token selector is enabled and a custom
+When a bearer route or an AuthProxy-issued client token resolves a rehearsal but the target service does not use
+forwarded identity `v1`, AuthProxy returns `403` with `rehearsal_unsupported` and does not forward the request. On a
+bearer route, the same refusal applies when the destination and signing settings cannot be taken from the same snapshot,
+or when a token selector is enabled and a custom
 `IBearerTokenValidator` does not supply `BearerTokenValidation.VerifiedClaims`. Custom validators must supply claims from
 the verified token before projection, using an empty list only when the verified claim set is empty.
 
@@ -314,7 +315,8 @@ personal access token was issued for is the application's to read from the token
 
 An [on-behalf session](on-behalf-sessions.md) is pinned to the rehearsal the support user had selected when it started,
 like its tenant. Every request in the session runs in that rehearsal, without overrides, whatever the browser selects
-afterwards, and selections are refused until it ends. `GET /.cratis/on-behalf` reports the pinned `rehearsal`.
+afterwards, and selections are refused until it ends. If the destination cannot receive the rehearsal, AuthProxy returns
+`403` with `rehearsal_unsupported` without forwarding. `GET /.cratis/on-behalf` reports the pinned `rehearsal`.
 
 ---
 

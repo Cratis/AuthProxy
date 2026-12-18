@@ -86,7 +86,7 @@ public class BearerRouteHeadersTransform : RequestTransform
         var settings = service is not null && configuration is not null && configuration.Services.TryGetValue(service, out var selected)
             ? selected.ForwardedIdentity
             : null;
-        context.ProxyRequest.Options.Set(BearerRouteSigningSnapshot.OptionsKey, new(settings, rehearsal));
+        context.ProxyRequest.Options.Set(ForwardedIdentitySigningSnapshot.OptionsKey, new(settings, rehearsal));
 
         if (rehearsal is not null && settings?.Version == "v1")
         {

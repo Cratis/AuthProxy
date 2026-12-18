@@ -21,7 +21,7 @@ public class when_the_proof_covers_a_different_rehearsal
         using var signer = new ForwardedIdentitySigner(gate.Options, TimeProvider.System, NullLogger<ForwardedIdentitySigner>.Instance);
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://backend.example.test/api/resource");
         request.Options.Set(ForwardedIdentitySigningTarget.OptionsKey, new(ForwardedIdentityFlow.BearerRoute, "app"));
-        request.Options.Set(BearerRouteSigningSnapshot.OptionsKey, new(settings, "preview"));
+        request.Options.Set(ForwardedIdentitySigningSnapshot.OptionsKey, new(settings, "preview"));
         request.Headers.Add(Headers.Principal, "principal");
         request.Headers.Add(Headers.PrincipalId, "person");
         request.Headers.Add(Headers.PrincipalName, "person");
