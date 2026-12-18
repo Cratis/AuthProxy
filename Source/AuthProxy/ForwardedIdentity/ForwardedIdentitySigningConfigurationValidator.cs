@@ -10,100 +10,99 @@ namespace Cratis.AuthProxy.ForwardedIdentity;
 /// <summary>Refuses unusable or cross-application signing settings before serving traffic.</summary>
 public sealed class ForwardedIdentitySigningConfigurationValidator : IValidateOptions<C.AuthProxy>
 {
+    enum Destination
+    {
+        Service = 0,
+        TenantSelection = 1,
+        RoleAuthority = 2
+    }
+
     /// <inheritdoc/>
     public ValidateOptionsResult Validate(string? name, C.AuthProxy options)
     {
         var failures = new List<string>();
-        var services = ValidateServices(options, failures);
-        ValidateTenantSelection(options, services, failures);
-        return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
-    }
-
-    static List<(ForwardedIdentitySigningKey Key, string Path, C.Service Service)> ValidateServices(C.AuthProxy options, List<string> failures)
-    {
-        var services = new List<(ForwardedIdentitySigningKey Key, string Path, C.Service Service)>();
+        var signers = new List<Signer>();
         foreach (var (serviceName, service) in options.Services)
         {
             var path = $"{C.AuthProxy.SectionKey}:Services:{serviceName}";
-            var key = Validate(service.ForwardedIdentity, path, failures);
-            if (key is null) continue;
-            foreach (var existing in services)
+            var address = service.Backend?.StickyRouting?.Enabled == true ? null : AliasAddress(service.Backend?.BaseUrl);
+            CheckSigner(service.ForwardedIdentity, path, Destination.Service, address);
+        }
+
+        if (TenantSelectionMiddleware.TryGetSelectionOptions(options, out var selection))
+        {
+            var resolution = options.TenantResolutions.First(resolution => resolution.Strategy == C.TenantSourceIdentifierResolverType.Selection);
+            var index = options.TenantResolutions.IndexOf(resolution);
+            Uri.TryCreate(selection.TenantsEndpoint, UriKind.Absolute, out var address);
+            CheckSigner(selection.ForwardedIdentity, $"{C.AuthProxy.SectionKey}:TenantResolutions:{index}:Options", Destination.TenantSelection, address);
+        }
+
+        foreach (var (serviceName, service) in options.Services)
+        {
+            for (var index = 0; index < service.RoleAuthorities.Count; index++)
             {
-                if (SharesMaterialOrV2KeyId(existing.Key, key) && !IsAlias(existing.Key, key, existing.Service.Backend, service.Backend))
+                var authority = service.RoleAuthorities[index];
+                var path = $"{C.AuthProxy.SectionKey}:Services:{serviceName}:{nameof(C.Service.RoleAuthorities)}:{index}";
+                CheckSigner(authority.ForwardedIdentity, path, Destination.RoleAuthority, AliasAddress(authority.Url));
+            }
+        }
+
+        return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
+
+        void CheckSigner(C.ForwardedIdentitySigning? settings, string path, Destination destination, Uri? address)
+        {
+            if (settings is null) return;
+            if (!ForwardedIdentitySigningKey.TryCreate(settings, out var key, out var problem))
+            {
+                failures.Add($"{path}:{problem}");
+                return;
+            }
+
+            var signer = new Signer(key!, path, destination, address);
+            foreach (var existing in signers)
+            {
+                var sameMaterial = CryptographicOperations.FixedTimeEquals(existing.Key.Secret.Span, signer.Key.Secret.Span);
+                if ((sameMaterial || SharesV2KeyId(existing.Key, signer.Key)) && !IsAlias(existing, signer))
                 {
-                    failures.Add($"{existing.Path}:ForwardedIdentity; {path}:ForwardedIdentity");
+                    failures.Add(sameMaterial && existing.Destination == Destination.Service && destination == Destination.RoleAuthority
+                        ? $"{path}:ForwardedIdentity must not reuse the signing secret of a service."
+                        : $"{existing.Path}:ForwardedIdentity; {path}:ForwardedIdentity");
                 }
             }
-            services.Add((key, path, service));
-        }
-        return services;
-    }
-
-    static void ValidateTenantSelection(C.AuthProxy options, List<(ForwardedIdentitySigningKey Key, string Path, C.Service Service)> services, List<string> failures)
-    {
-        if (!TenantSelectionMiddleware.TryGetSelectionOptions(options, out var selection)) return;
-        var resolution = options.TenantResolutions.First(resolution => resolution.Strategy == C.TenantSourceIdentifierResolverType.Selection);
-        var index = options.TenantResolutions.IndexOf(resolution);
-        var path = $"{C.AuthProxy.SectionKey}:TenantResolutions:{index}:Options";
-        var key = Validate(selection.ForwardedIdentity, path, failures);
-        if (key is null) return;
-        foreach (var service in services)
-        {
-            if (SharesMaterialOrV2KeyId(service.Key, key) && !IsOwnBackend(service.Key, key, service.Service.Backend, selection.TenantsEndpoint))
-            {
-                failures.Add($"{service.Path}:ForwardedIdentity; {path}:ForwardedIdentity");
-            }
+            signers.Add(signer);
         }
     }
 
-    static ForwardedIdentitySigningKey? Validate(C.ForwardedIdentitySigning? settings, string path, List<string> failures)
+    static bool SharesV2KeyId(ForwardedIdentitySigningKey first, ForwardedIdentitySigningKey second) =>
+        first.Version == "v2" && second.Version == "v2" && string.Equals(first.KeyId, second.KeyId, StringComparison.Ordinal);
+
+    static bool IsAlias(Signer first, Signer second)
     {
-        if (settings is null) return null;
-        if (ForwardedIdentitySigningKey.TryCreate(settings, out var key, out var problem)) return key;
-        failures.Add($"{path}:{problem}");
-        return null;
-    }
-
-    static bool SharesMaterialOrV2KeyId(ForwardedIdentitySigningKey first, ForwardedIdentitySigningKey second) =>
-        (first.Version == "v2" && second.Version == "v2" && string.Equals(first.KeyId, second.KeyId, StringComparison.Ordinal)) ||
-        CryptographicOperations.FixedTimeEquals(first.Secret.Span, second.Secret.Span);
-
-    static bool IsAlias(ForwardedIdentitySigningKey first, ForwardedIdentitySigningKey second, C.ServiceEndpoint? firstBackend, C.ServiceEndpoint? secondBackend) =>
-        string.Equals(first.Audience, second.Audience, StringComparison.Ordinal) &&
-        string.Equals(first.KeyId, second.KeyId, StringComparison.Ordinal) &&
-        SameBackend(firstBackend, secondBackend);
-
-    static bool SameBackend(C.ServiceEndpoint? first, C.ServiceEndpoint? second)
-    {
-        if (!TryGetBackendAddress(first, out var firstUri) || !TryGetBackendAddress(second, out var secondUri)) return false;
-        return SameOrigin(firstUri, secondUri) && string.Equals(firstUri.AbsolutePath, secondUri.AbsolutePath, StringComparison.Ordinal);
-    }
-
-    static bool TryGetBackendAddress(C.ServiceEndpoint? backend, out Uri address)
-    {
-        address = null!;
-
-        // DNS-discovered replicas do not identify a single destination that can establish alias ownership.
-        if (backend?.StickyRouting?.Enabled == true || !Uri.TryCreate(backend?.BaseUrl, UriKind.Absolute, out var parsed)) return false;
-        if (parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps) return false;
-        if (!parsed.IsWellFormedOriginalString() || parsed.Query.Length != 0 || parsed.Fragment.Length != 0) return false;
-        address = parsed;
-        return true;
-    }
-
-    static bool IsOwnBackend(ForwardedIdentitySigningKey service, ForwardedIdentitySigningKey tenant, C.ServiceEndpoint? backend, string endpoint)
-    {
-        if (!string.Equals(service.Audience, tenant.Audience, StringComparison.Ordinal) ||
-            !TryGetBackendAddress(backend, out var backendUri) ||
-            !Uri.TryCreate(endpoint, UriKind.Absolute, out var endpointUri))
+        if (first.Address is not { } firstAddress || second.Address is not { } secondAddress ||
+            !string.Equals(first.Key.Audience, second.Key.Audience, StringComparison.Ordinal) || !SameOrigin(firstAddress, secondAddress))
         {
             return false;
         }
 
         // Selection options have no service reference: only the configured backend origin and path scope establish ownership.
-        if (!SameOrigin(backendUri, endpointUri)) return false;
-        var path = backendUri.AbsolutePath.TrimEnd('/');
-        return string.Equals(endpointUri.AbsolutePath, path, StringComparison.Ordinal) || endpointUri.AbsolutePath.StartsWith(path + "/", StringComparison.Ordinal);
+        if (first.Destination == Destination.Service && second.Destination == Destination.TenantSelection)
+        {
+            var path = firstAddress.AbsolutePath.TrimEnd('/');
+            return string.Equals(secondAddress.AbsolutePath, path, StringComparison.Ordinal) || secondAddress.AbsolutePath.StartsWith(path + "/", StringComparison.Ordinal);
+        }
+
+        // An authority does not borrow trust from a service or tenant selection, even at the same address.
+        return first.Destination == second.Destination &&
+            string.Equals(first.Key.KeyId, second.Key.KeyId, StringComparison.Ordinal) &&
+            string.Equals(firstAddress.AbsolutePath, secondAddress.AbsolutePath, StringComparison.Ordinal);
+    }
+
+    static Uri? AliasAddress(string? address)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var parsed)) return null;
+        if (parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps) return null;
+        if (!parsed.IsWellFormedOriginalString() || parsed.Query.Length != 0 || parsed.Fragment.Length != 0) return null;
+        return parsed;
     }
 
     static bool SameOrigin(Uri first, Uri second) =>
@@ -111,4 +110,6 @@ public sealed class ForwardedIdentitySigningConfigurationValidator : IValidateOp
         string.Equals(first.IdnHost, second.IdnHost, StringComparison.OrdinalIgnoreCase) &&
         first.Port == second.Port &&
         string.Equals(first.UserInfo, second.UserInfo, StringComparison.Ordinal);
+
+    sealed record Signer(ForwardedIdentitySigningKey Key, string Path, Destination Destination, Uri? Address);
 }
