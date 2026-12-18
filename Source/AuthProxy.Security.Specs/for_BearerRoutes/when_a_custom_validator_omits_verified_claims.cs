@@ -33,6 +33,27 @@ public class when_a_custom_validator_omits_verified_claims
         Assert.Equal("no-store", gate.Http.Response.Headers.CacheControl.ToString());
     }
 
+    [Fact]
+    public async Task should_refuse_a_client_registered_rehearsal_without_forwarding_even_with_token_selectors_disabled()
+    {
+        const string clientId = "preview-client";
+        using var gate = new OAuthGrantGate();
+        gate.Service.ForwardedIdentity = new() { Version = "v1" };
+        gate.Route.Rehearsals = new() { ClaimType = "", ScopePrefix = "" };
+        gate.Options.CurrentValue.Rehearsals.Clients[clientId] = "preview";
+        var selectionLock = Substitute.For<IRehearsalSelectionLock>();
+        selectionLock.IsOpen.Returns(true);
+        var validator = Substitute.For<IBearerTokenValidator>();
+        var projected = new ClaimsPrincipal(new ClaimsIdentity([new Claim(BearerRouteClaims.ClientId, clientId)], "Bearer"));
+        validator.Validate(gate.Http.Request, Arg.Any<ResolvedBearerRoute>(), Arg.Any<CancellationToken>())
+            .Returns(BearerTokenValidation.Success(projected, "tenant-a"));
+
+        await gate.Invoke(gate.Mint(), selectionLock, validator);
+
+        await gate.Forwarder.DidNotReceiveWithAnyArgs().Forward(default!, default!, default);
+        Assert.Equal(StatusCodes.Status403Forbidden, gate.Http.Response.StatusCode);
+    }
+
     [Theory]
     [InlineData(true, null)]
     [InlineData(true, "preview")]

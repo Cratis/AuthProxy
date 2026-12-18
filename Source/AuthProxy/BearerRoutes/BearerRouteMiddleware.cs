@@ -146,6 +146,9 @@ public class BearerRouteMiddleware(
         && Uri.TryCreate($"http://{context.Request.Host}/", UriKind.Absolute, out var uri)
         && uri.IsLoopback;
 
+    static bool CanForwardRehearsal(BearerTokenValidation validation, C.AuthProxy current, string serviceName) =>
+        validation.VerifiedClaims is not null && RehearsalHeaders.AreForwardedTo(current.Services[serviceName]);
+
     BearerForwardedIdentity? ChooseRehearsal(HttpContext context, ResolvedBearerRoute route, C.AuthProxy current, BearerTokenValidation validation, BearerForwardedIdentity? identity)
     {
         if (identity is null)
@@ -165,7 +168,7 @@ public class BearerRouteMiddleware(
 
         var claims = (validation.VerifiedClaims ?? []).Select(_ => (_.Type, _.Value));
         var rehearsal = CredentialRehearsals.ForBearerToken(claims, identity.Scopes, identity.ClientId, route.Route, current.Rehearsals, selectionLock?.IsOpen == true);
-        if (rehearsal.Rehearsal is not null && !RehearsalHeaders.AreForwardedTo(current.Services[route.ServiceName]))
+        if (rehearsal.Rehearsal is not null && !CanForwardRehearsal(validation, current, route.ServiceName))
         {
             MachineResponse.RehearsalUnsupported(context);
             return null;

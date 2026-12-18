@@ -61,9 +61,10 @@ public sealed class BearerRouteForwarder(
     /// <inheritdoc/>
     public async Task Forward(HttpContext context, ResolvedBearerRoute route, BearerForwardedIdentity? identity)
     {
-        var current = route.OptionsSnapshot ?? context.Items[BearerRouteDefaults.OptionsSnapshotItemKey] as C.AuthProxy ?? config.CurrentValue;
+        var isRehearsal = identity?.Rehearsal is not null;
+        var current = (isRehearsal ? route.OptionsSnapshot : null) ?? OptionsForRequest(context);
         current.Services.TryGetValue(route.ServiceName, out var service);
-        if (identity?.Rehearsal is not null && !CanForwardRehearsal(route, service))
+        if (isRehearsal && !CanForwardRehearsal(route, service))
         {
             MachineResponse.RehearsalUnsupported(context);
             return;
@@ -123,6 +124,9 @@ public sealed class BearerRouteForwarder(
     static bool CanForward(HttpRequest request, C.Service service) =>
         !FreshAuthenticationPolicy.RefusesBearerRequest(request, service)
         && ForwardingPathPolicy.Evaluate(request, service, request.Path) == ForwardingPathRefusal.None;
+
+    C.AuthProxy OptionsForRequest(HttpContext context) =>
+        context.Items[BearerRouteDefaults.OptionsSnapshotItemKey] as C.AuthProxy ?? config.CurrentValue;
 
     /// <summary>
     /// Adds the roles the service's role authorities grant the caller, or refuses the request when a Required one does not admit it.
