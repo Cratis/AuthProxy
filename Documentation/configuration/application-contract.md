@@ -120,6 +120,7 @@ settings of the application's own Ante. They map onto [`Cratis:AuthProxy:Invite`
 | `onboarding.subjectAlreadyExistsUrl` | `Invite:SubjectAlreadyExistsUrl` | no |
 | `onboarding.tenantClaim` | `Invite:TenantClaim` (default `tenant_id`) | no |
 | `onboarding.emailClaim` | `Invite:EmailClaim` (default `email`) | no |
+| `onboarding.requireVerifiedEmail` | `Invite:RequireVerifiedEmail` (`true` or `false`) | no |
 | `onboarding.attestation.lifetimeSeconds` | `Invite:Attestation:Lifetime` (10 to 60) | no |
 | `onboarding.expectedAccountCheck` | `SignIn:ExpectedAccount` (`TrustInvitationIssuer`, with `onboarding.issuer` and `onboarding.audience`) | no |
 
@@ -128,6 +129,15 @@ check](account-hand-off.md#check-the-account-that-came-back) on. The hand-off an
 same Ante, so the check verifies its envelopes with the invitation issuer already configured above — there is
 no second key to supply. Omit the key, or set it to `false`, and no envelope is accepted and no sign-in is
 constrained. A value that is neither `true` nor `false` fails with an error naming the key.
+
+Set `onboarding.requireVerifiedEmail` to `true` to bind each invitation to its recipient: AuthProxy then accepts
+only a sign-in whose verified email equals the invited address (the invitation token's `onboarding.emailClaim`
+ claim), and adds `email` and
+`email_verified=true` to the completion attestation. Turn it on whenever Ante requires recipient email evidence
+(`Ante__Invitations__Exchange__RequireRecipientEmailEvidence`); otherwise Ante refuses every attested completion.
+It needs sign-in providers that send a verified email. GitHub OAuth does not, so an invitee who can only sign in with
+GitHub is refused. Omit the key, or set it to `false`, to leave the binding off. A value that is neither `true` nor
+`false` fails with an error naming the key.
 
 With onboarding on, every provider also gets invitation completion: a canonical identity whose provider key is the
 lowercase identity and whose subject is `oid` for `EntraId`, `sub` otherwise (`sub` mapped from the GitHub user id).
