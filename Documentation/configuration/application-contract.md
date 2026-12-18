@@ -128,7 +128,7 @@ Set `onboarding.expectedAccountCheck` to `true` to switch the [expected-account
 check](account-hand-off.md#check-the-account-that-came-back) on. The hand-off and the invitation come from the
 same Ante, so the check verifies its envelopes with the invitation issuer already configured above — there is
 no second key to supply. Omit the key, or set it to `false`, and no envelope is accepted and no sign-in is
-constrained. A value that is neither `true` nor `false` fails with an error naming the key.
+constrained. A value that is neither `true` nor `false`, including an empty one, fails with an error naming the key.
 
 Set `onboarding.requireVerifiedEmail` to `true` to bind each invitation to its recipient: when a person accepts an
 invitation, AuthProxy accepts only a sign-in whose verified email equals the invited address (the invitation token's
