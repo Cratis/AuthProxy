@@ -60,7 +60,8 @@ public sealed class BearerRouteForwarder(
     /// <inheritdoc/>
     public async Task Forward(HttpContext context, ResolvedBearerRoute route, BearerForwardedIdentity? identity)
     {
-        var current = config.CurrentValue;
+        var current = context.Items[BearerRouteDefaults.OptionsSnapshotItemKey] as C.AuthProxy ?? config.CurrentValue;
+        context.Items[BearerRouteDefaults.OptionsSnapshotItemKey] = current;
         current.Services.TryGetValue(route.ServiceName, out var service);
         if (service is null || !CanForward(context.Request, service))
         {

@@ -98,12 +98,14 @@ public class BearerRouteMiddleware(
 
         if (BearerRouteTable.TryMatchResourceMetadata(context.Request.Path, current, out var metadataRoute))
         {
+            context.Items[BearerRouteDefaults.OptionsSnapshotItemKey] = current;
             await ServeResourceMetadata(context, metadataRoute);
             return;
         }
 
         if (BearerRouteTable.TryMatch(context.Request.Path, current, out var route))
         {
+            context.Items[BearerRouteDefaults.OptionsSnapshotItemKey] = current;
             await Authenticate(context, route, current);
             return;
         }
@@ -153,7 +155,7 @@ public class BearerRouteMiddleware(
 
         // A client that is not a browser never names its rehearsal in a header: the token or the client registration
         // does, and a token naming one that cannot be honored is refused rather than run in production.
-        var claims = validation.Principal!.Claims.Select(_ => (_.Type, _.Value));
+        var claims = validation.VerifiedClaims.Select(_ => (_.Type, _.Value));
         var rehearsal = CredentialRehearsals.ForBearerToken(claims, identity.Scopes, identity.ClientId, route.Route, current.Rehearsals, selectionLock?.IsOpen == true);
         var refusal = rehearsal.Refusal;
         if (rehearsal.Rehearsal is not null && !RehearsalHeaders.AreForwardedTo(current.Services[route.ServiceName]))

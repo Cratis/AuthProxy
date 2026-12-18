@@ -45,6 +45,9 @@ public sealed record BearerTokenValidation(
     /// <summary>Gets the exact matched audience before any forwarded claim mappings are applied.</summary>
     internal string? Resource { get; init; }
 
+    /// <summary>Gets the verified token claims before any filtering or forwarded claim mappings.</summary>
+    internal IReadOnlyList<Claim> VerifiedClaims { get; init; } = [];
+
     /// <summary>
     /// Creates a successful result.
     /// </summary>
