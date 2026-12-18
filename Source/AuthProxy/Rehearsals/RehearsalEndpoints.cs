@@ -84,12 +84,12 @@ public sealed class RehearsalEndpoints(
     /// </summary>
     /// <param name="context">The <see cref="HttpContext"/>.</param>
     /// <param name="refusal">The refusal, from <see cref="RehearsalRefusals"/> or passed through from the application.</param>
+    /// <param name="error">The original error value, retained for clients reading the earlier response form.</param>
     /// <returns>A task for the answer.</returns>
-    /// <remarks><c language="text">error</c> repeats the refusal for clients reading the earlier <c language="text">{ "error": ... }</c> form.</remarks>
-    static Task Refuse(HttpContext context, string refusal)
+    static Task Refuse(HttpContext context, string refusal, string error)
     {
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
-        return context.Response.WriteAsJsonAsync(new { refusal, error = refusal });
+        return context.Response.WriteAsJsonAsync(new { refusal, error });
     }
 
     static async Task<(bool Valid, string? Value)> ReadValue(HttpContext context, string property)
@@ -144,7 +144,7 @@ public sealed class RehearsalEndpoints(
     {
         RehearsalConfirmationStatus.Unavailable => Refuse(context, StatusCodes.Status503ServiceUnavailable, "unavailable"),
         RehearsalConfirmationStatus.NoIdentity => Refuse(context, StatusCodes.Status401Unauthorized, "unauthenticated"),
-        _ => Refuse(context, confirmation.Refusal ?? RehearsalRefusals.Forbidden),
+        _ => Refuse(context, confirmation.Refusal ?? RehearsalRefusals.Forbidden, "not-allowed"),
     };
 
     async Task Switching(HttpContext context)
@@ -215,7 +215,7 @@ public sealed class RehearsalEndpoints(
 
         if (!selectionLock.IsOpen)
         {
-            return _ => Refuse(_, RehearsalRefusals.OperatorLockClosed);
+            return _ => Refuse(_, RehearsalRefusals.OperatorLockClosed, DisabledByOperator);
         }
 
         if (RehearsalResolver.TryGetMachineClient(context, out _))
@@ -269,7 +269,7 @@ public sealed class RehearsalEndpoints(
         var confirmation = await confirmations.Confirm(context, resolver.ReadRehearsal(context), RehearsalConfirmationPurpose.Select);
         if (confirmation.Status == RehearsalConfirmationStatus.Confirmed && confirmation.Permission == OverridePermission.None)
         {
-            await Refuse(context, RehearsalRefusals.OverridesNotAllowed);
+            await Refuse(context, RehearsalRefusals.OverridesNotAllowed, "not-allowed");
             return;
         }
 
