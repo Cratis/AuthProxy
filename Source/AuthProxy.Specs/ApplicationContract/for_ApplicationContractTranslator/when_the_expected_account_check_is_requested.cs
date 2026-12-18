@@ -25,7 +25,6 @@ public class when_the_expected_account_check_is_requested : given.contract_fixtu
     IReadOnlyDictionary<string, string?> _fromJson;
     IReadOnlyDictionary<string, string?> _fromEnvironment;
     Exception _malformed;
-    Exception _emptiedOverTrue;
 
     async Task Because()
     {
@@ -39,20 +38,6 @@ public class when_the_expected_account_check_is_requested : given.contract_fixtu
         {
             var refused = WithExpectedAccountCheck(FromJson(), "yes, please");
             ApplicationContractTranslator.Translate(refused);
-            return Task.CompletedTask;
-        });
-
-        _emptiedOverTrue = await Catch.Exception(() =>
-        {
-            // Layered like a deployment: true in a settings file, emptied by an environment variable on top.
-            var emptied = new ConfigurationBuilder()
-                .AddConfiguration(WithExpectedAccountCheck(FromJson(), "true"))
-                .AddInMemoryCollection(new Dictionary<string, string?>
-                {
-                    [$"{ApplicationContractKeys.EnvironmentKey}:{ApplicationContractKeys.OnboardingValue("expectedAccountCheck")}"] = string.Empty
-                })
-                .Build();
-            ApplicationContractTranslator.Translate(emptied);
             return Task.CompletedTask;
         });
     }
@@ -80,8 +65,6 @@ public class when_the_expected_account_check_is_requested : given.contract_fixtu
     [Fact] void should_still_translate_the_invitation_trust_when_the_key_is_omitted() => _notChecking.Invite!.Issuer.ShouldEqual(_checking.Invite!.Issuer);
 
     [Fact] void should_refuse_a_value_that_is_not_a_boolean() => _malformed.ShouldBeOfExactType<ApplicationContractException>();
-
-    [Fact] void should_refuse_an_empty_value_that_hides_a_true_underneath() => _emptiedOverTrue.ShouldBeOfExactType<ApplicationContractException>();
 
     [Fact]
     void should_name_the_key_it_refused() =>

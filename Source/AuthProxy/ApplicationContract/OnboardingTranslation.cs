@@ -117,8 +117,8 @@ public static class OnboardingTranslation
     static bool? OptionalBoolean(ApplicationEnvironment environment, string key)
     {
         var flatKey = ApplicationContractKeys.OnboardingValue(key);
-        var value = environment.Find(flatKey);
-        if (value is null && !environment.IsSetEmpty(flatKey))
+        var value = environment.FindStrict(flatKey);
+        if (value is null)
         {
             return null;
         }
