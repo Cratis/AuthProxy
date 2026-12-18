@@ -39,14 +39,19 @@ public sealed record BearerTokenValidation(
     /// </summary>
     public bool Succeeded => Status == BearerTokenValidationStatus.Succeeded;
 
+    /// <summary>Gets the verified token claims before filtering or forwarded claim mappings.</summary>
+    /// <remarks>
+    /// Validators must supply claims from the verified token, not from an unverified presentation or a projected principal.
+    /// An empty list means that the verified claim set is empty. A null value means evidence was not supplied, which
+    /// causes routes with token rehearsal selectors to refuse the request.
+    /// </remarks>
+    public IReadOnlyList<Claim>? VerifiedClaims { get; init; }
+
     /// <summary>Gets the fixed DPoP error for a rejected presentation, without untrusted descriptions.</summary>
     internal string? DpopError { get; init; }
 
     /// <summary>Gets the exact matched audience before any forwarded claim mappings are applied.</summary>
     internal string? Resource { get; init; }
-
-    /// <summary>Gets the verified token claims before any filtering or forwarded claim mappings.</summary>
-    internal IReadOnlyList<Claim> VerifiedClaims { get; init; } = [];
 
     /// <summary>
     /// Creates a successful result.

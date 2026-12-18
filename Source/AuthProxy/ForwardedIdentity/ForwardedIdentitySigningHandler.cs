@@ -25,8 +25,9 @@ internal sealed class ForwardedIdentitySigningHandler(IForwardedIdentitySigner s
             throw;
         }
 
+        request.Options.TryGetValue(BearerRouteSigningSnapshot.OptionsKey, out var snapshot);
         var outcome = PrepareForwardedIdentity(request);
-        if (outcome == ForwardedIdentitySigningOutcome.Refused || !HasRequiredRehearsalProof(request, outcome))
+        if (outcome == ForwardedIdentitySigningOutcome.Refused || !HasRequiredRehearsalProof(request, snapshot, outcome))
         {
             logger.SigningRefused();
             throw new ForwardedIdentityCouldNotBeSigned();
@@ -34,16 +35,19 @@ internal sealed class ForwardedIdentitySigningHandler(IForwardedIdentitySigner s
         return base.SendAsync(request, cancellationToken);
     }
 
-    static bool HasRequiredRehearsalProof(HttpRequestMessage request, ForwardedIdentitySigningOutcome outcome)
+    static bool HasRequiredRehearsalProof(HttpRequestMessage request, BearerRouteSigningSnapshot? snapshot, ForwardedIdentitySigningOutcome outcome)
     {
-        if (!request.Options.TryGetValue(BearerRouteSigningSnapshot.OptionsKey, out var snapshot) || snapshot.Rehearsal is not { } rehearsal)
+        if (snapshot?.Rehearsal is not { } rehearsal)
         {
             return true;
         }
 
         return outcome == ForwardedIdentitySigningOutcome.SignatureCreated
             && SingleHeader(request, Headers.Rehearsal) == rehearsal
-            && SingleHeader(request, Headers.ForwardedIdentitySignature)?.StartsWith(ForwardedIdentityCanonicalInput.Version3 + ".", StringComparison.Ordinal) == true;
+            && SingleHeader(request, Headers.ForwardedIdentitySignature) is { } proof
+            && snapshot.Settings is { } settings && string.Equals(settings.Version, "v1", StringComparison.Ordinal)
+            && ForwardedIdentitySigningKey.TryCreate(settings, out var key, out _)
+            && ForwardedIdentityEnvelope.CoversRehearsal(request, key!, proof);
     }
 
     static string? SingleHeader(HttpRequestMessage request, string name) =>

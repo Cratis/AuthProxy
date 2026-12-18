@@ -36,24 +36,10 @@ public class when_rehearsal_signing_configuration_reloads
         var selectionLock = Substitute.For<IRehearsalSelectionLock>();
         selectionLock.IsOpen.Returns(true);
 
-        var services = new ServiceCollection().AddLogging().AddSingleton(gate.Options);
-        services.AddReverseProxy();
-        await using var provider = services.BuildServiceProvider();
-        gate.Http.RequestServices = provider;
-        gate.Http.Request.Method = HttpMethods.Get;
-        gate.Http.Response.Body = Stream.Null;
-
+        await using var provider = CreateProxyServices(gate);
         using var signer = new ForwardedIdentitySigner(gate.Options, TimeProvider.System, NullLogger<ForwardedIdentitySigner>.Instance);
         var backend = new Backend();
-        var clientFactory = Substitute.For<IForwarderHttpClientFactory>();
-        clientFactory.CreateClient(Arg.Any<ForwarderHttpClientContext>()).Returns(_ => new HttpMessageInvoker(
-            new ForwardedIdentitySigningHandler(signer, NullLogger.Instance) { InnerHandler = backend }));
-        using var forwarder = new BearerRouteForwarder(
-            provider.GetRequiredService<IHttpForwarder>(),
-            clientFactory,
-            provider.GetRequiredService<ITransformBuilder>(),
-            gate.Options,
-            NullLogger<BearerRouteForwarder>.Instance);
+        using var forwarder = CreateForwarder(gate, provider, signer, backend);
         gate.Forwarder.Forward(Arg.Any<HttpContext>(), Arg.Any<ResolvedBearerRoute>(), Arg.Any<BearerForwardedIdentity>()).Returns(call =>
         {
             gate.Options.CurrentValue.Returns(new C.AuthProxy
@@ -76,6 +62,67 @@ public class when_rehearsal_signing_configuration_reloads
         Assert.Equal("https://backend.example.test/api/resource", sent.Uri?.AbsoluteUri);
         Assert.Equal(Rehearsal, sent.Rehearsal);
         Assert.StartsWith("v3.original-key.", sent.Proof, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task should_not_contact_the_old_destination_without_a_matching_snapshot(bool mismatchedSnapshot)
+    {
+        using var gate = new OAuthGrantGate();
+        var oldRoute = BearerRouteTable.For("app", gate.Service).Single();
+        var identity = new BearerForwardedIdentity(new() { UserId = "person", UserDetails = "person", IdentityProvider = "test" }, "tenant-a", [], null, false)
+        {
+            Rehearsal = Rehearsal,
+        };
+        gate.Options.CurrentValue.Returns(new C.AuthProxy
+        {
+            Services = new Dictionary<string, C.Service>
+            {
+                ["app"] = new()
+                {
+                    Backend = new() { BaseUrl = "https://reloaded.example.test" },
+                    BearerRoutes = [gate.Route],
+                    ForwardedIdentity = new() { Version = "v1", Audience = "reloaded", KeyId = "reloaded-key", SecretBase64 = Convert.ToBase64String(new byte[32]) },
+                },
+            },
+        });
+        await using var provider = CreateProxyServices(gate);
+        using var signer = new ForwardedIdentitySigner(gate.Options, TimeProvider.System, NullLogger<ForwardedIdentitySigner>.Instance);
+        var backend = new Backend();
+        using var forwarder = CreateForwarder(gate, provider, signer, backend);
+
+        var route = mismatchedSnapshot
+            ? BearerRouteTable.All(gate.Options.CurrentValue).Single() with { BackendBaseUrl = oldRoute.BackendBaseUrl }
+            : oldRoute;
+        await forwarder.Forward(gate.Http, route, identity);
+
+        Assert.Empty(backend.Requests);
+        Assert.Equal(StatusCodes.Status403Forbidden, gate.Http.Response.StatusCode);
+    }
+
+    static ServiceProvider CreateProxyServices(OAuthGrantGate gate)
+    {
+        var services = new ServiceCollection().AddLogging().AddSingleton(gate.Options);
+        services.AddReverseProxy();
+        var provider = services.BuildServiceProvider();
+        gate.Http.RequestServices = provider;
+        gate.Http.Request.Method = HttpMethods.Get;
+        gate.Http.Response.Body = Stream.Null;
+        return provider;
+    }
+
+    static BearerRouteForwarder CreateForwarder(OAuthGrantGate gate, ServiceProvider provider, IForwardedIdentitySigner signer, Backend backend)
+    {
+        var clientFactory = Substitute.For<IForwarderHttpClientFactory>();
+        clientFactory.CreateClient(Arg.Any<ForwarderHttpClientContext>()).Returns(_ => new HttpMessageInvoker(
+            new ForwardedIdentitySigningHandler(signer, NullLogger.Instance) { InnerHandler = backend }));
+        return new(
+            provider.GetRequiredService<IHttpForwarder>(),
+            clientFactory,
+            provider.GetRequiredService<ITransformBuilder>(),
+            gate.Options,
+            NullLogger<BearerRouteForwarder>.Instance);
     }
 
     sealed class Backend : HttpMessageHandler

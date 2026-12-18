@@ -80,7 +80,7 @@ sealed class OAuthGrantGate : IDisposable
         return new JsonWebTokenHandler().CreateToken(descriptor);
     }
 
-    internal Task Invoke(string token, IRehearsalSelectionLock? selectionLock = null)
+    internal Task Invoke(string token, IRehearsalSelectionLock? selectionLock = null, IBearerTokenValidator? validator = null)
     {
         Http.Request.Headers.Authorization = "Bearer " + token;
         var access = Substitute.For<IAccessPolicy>();
@@ -90,7 +90,7 @@ sealed class OAuthGrantGate : IDisposable
         var gate = new BearerRouteMiddleware(
             _ => throw new InvalidOperationException("The bearer route must own this request."),
             Options,
-            new BearerTokenValidator(_metadata),
+            validator ?? new BearerTokenValidator(_metadata),
             Introspector,
             access,
             tenants,

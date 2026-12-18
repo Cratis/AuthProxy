@@ -300,7 +300,10 @@ A bearer route's `Rehearsals` settings name the claim and the scope or role pref
 recognize none. A token that names two rehearsals, names something that is not a rehearsal name, or names one while the
 operator lock is closed is refused with `403` and `rehearsal_ambiguous`, `rehearsal_invalid` or `rehearsal_disabled`.
 When a bearer route resolves a rehearsal but the target service does not use forwarded identity `v1`, AuthProxy returns
-`403` with `rehearsal_unsupported` and does not forward the request.
+`403` with `rehearsal_unsupported` and does not forward the request. The same refusal applies when the destination and
+signing settings cannot be taken from the same snapshot, or when a token selector is enabled and a custom
+`IBearerTokenValidator` does not supply `BearerTokenValidation.VerifiedClaims`. Custom validators must supply claims from
+the verified token before projection, using an empty list only when the verified claim set is empty.
 
 AuthProxy passes personal access tokens to the application unopened and writes no rehearsal for them: the rehearsal a
 personal access token was issued for is the application's to read from the token.

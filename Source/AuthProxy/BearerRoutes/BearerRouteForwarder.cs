@@ -4,6 +4,7 @@
 using Cratis.AuthProxy.Authorization;
 using Cratis.AuthProxy.ForwardedIdentity;
 using Cratis.AuthProxy.Identity;
+using Cratis.AuthProxy.Rehearsals;
 using Cratis.AuthProxy.ReverseProxy;
 using Cratis.AuthProxy.Telemetry;
 using Microsoft.Extensions.Options;
@@ -60,9 +61,15 @@ public sealed class BearerRouteForwarder(
     /// <inheritdoc/>
     public async Task Forward(HttpContext context, ResolvedBearerRoute route, BearerForwardedIdentity? identity)
     {
-        var current = context.Items[BearerRouteDefaults.OptionsSnapshotItemKey] as C.AuthProxy ?? config.CurrentValue;
-        context.Items[BearerRouteDefaults.OptionsSnapshotItemKey] = current;
+        var current = route.OptionsSnapshot ?? context.Items[BearerRouteDefaults.OptionsSnapshotItemKey] as C.AuthProxy ?? config.CurrentValue;
         current.Services.TryGetValue(route.ServiceName, out var service);
+        if (identity?.Rehearsal is not null && !CanForwardRehearsal(route, service))
+        {
+            MachineResponse.RehearsalUnsupported(context);
+            return;
+        }
+
+        context.Items[BearerRouteDefaults.OptionsSnapshotItemKey] = current;
         if (service is null || !CanForward(context.Request, service))
         {
             logger.ForwardingPathRefused(context.Request.Method, RequestPathRedaction.Redact(context.Request.Path), route.ServiceName);
@@ -107,6 +114,11 @@ public sealed class BearerRouteForwarder(
 
     /// <inheritdoc/>
     public void Dispose() => _invoker.Dispose();
+
+    static bool CanForwardRehearsal(ResolvedBearerRoute route, C.Service? service) =>
+        route.OptionsSnapshot is not null
+        && string.Equals(route.BackendBaseUrl, service?.Backend?.BaseUrl, StringComparison.Ordinal)
+        && RehearsalHeaders.AreForwardedTo(service);
 
     static bool CanForward(HttpRequest request, C.Service service) =>
         !FreshAuthenticationPolicy.RefusesBearerRequest(request, service)

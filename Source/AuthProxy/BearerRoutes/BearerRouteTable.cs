@@ -400,6 +400,7 @@ public static class BearerRouteTable
         // Longest prefix first, so a narrower route declared under a wider one is the one that applies to it.
         var routes = config.Services
             .SelectMany(_ => For(_.Key, _.Value))
+            .Select(_ => _ with { OptionsSnapshot = config })
             .OrderByDescending(_ => _.Prefix.Length)
             .ToArray();
         var issuers = routes

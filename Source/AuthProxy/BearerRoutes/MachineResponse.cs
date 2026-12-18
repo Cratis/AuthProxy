@@ -16,6 +16,14 @@ static class MachineResponse
 {
     const string ContentType = "application/json";
 
+    /// <summary>Refuses a bearer request when its rehearsal cannot be resolved or forwarded safely.</summary>
+    /// <param name="context">The current request context.</param>
+    internal static void RehearsalUnsupported(HttpContext context)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        Write(context, StatusCodes.Status403Forbidden, "rehearsal_unsupported");
+    }
+
     /// <summary>
     /// Sets the status and writes a JSON object holding the error code; a <c language="text">HEAD</c> request gets the headers only.
     /// </summary>
