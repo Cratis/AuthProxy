@@ -34,6 +34,12 @@ destination let the user continue directly into the application instead of being
 If the tenant values differ, or AuthProxy cannot observe both values, the invitation selects Lobby when its frontend
 is configured. The matching-tenant enum does not change those rows of the shared routing matrix.
 
+After an invitation completes, AuthProxy invalidates the account's remembered identity across tenants. To
+invalidate it on every replica, register a shared `IDistributedCache` (for example, Redis) in the host. With
+the default in-memory implementation, invalidation is per replica. If the store is unavailable, the affected
+replica resolves identity again instead of reusing an earlier answer and retries a failed invalidation when
+that account next resolves there.
+
 ## Configuration
 
 ```json

@@ -112,7 +112,8 @@ public class IdentityAuthorizationCache(
             ExpiresAt = expires.ToUnixTimeSeconds(),
             TenantId = tenantId,
             Account = account,
-            RolesDigest = rolesDigest
+            RolesDigest = rolesDigest,
+            Epoch = context.Features.Get<IdentityEpochStore.Snapshot>()?.Value
         });
 
         context.Response.Cookies.Append(Cookies.IdentityAuthorization, _protector.Protect(payload), new CookieOptions
@@ -143,12 +144,14 @@ public class IdentityAuthorizationCache(
             return false;
         }
 
+        var epoch = context.Features.Get<IdentityEpochStore.Snapshot>()?.Value;
         try
         {
             var payload = _protector.Unprotect(sealedRecord);
             var record = JsonSerializer.Deserialize<IdentityAuthorizationRecord>(payload);
             var requiredServices = IdentityVerificationServices.Required(config.CurrentValue);
             return record is { Version: IdentityAuthorizationRecord.CurrentVersion or IdentityAuthorizationRecord.PreviousVersion }
+                && string.Equals(record.Epoch, epoch, StringComparison.Ordinal)
                 && string.Equals(record.RolesDigest, rolesDigest, StringComparison.Ordinal)
                 && (requiredServices.Length == 0 || (record.RequiredVerificationSucceeded
                     && record.RequiredVerificationServices?.SequenceEqual(requiredServices, StringComparer.Ordinal) == true))
@@ -157,7 +160,7 @@ public class IdentityAuthorizationCache(
                 && string.Equals(record.TenantId, tenantId, StringComparison.OrdinalIgnoreCase)
                 && record.Account == account;
         }
-        catch (System.Security.Cryptography.CryptographicException) when (!account.IsCanonical && !config.CurrentValue.RequiresIdentityVerification && rolesDigest is null)
+        catch (System.Security.Cryptography.CryptographicException) when (epoch is null && !account.IsCanonical && !config.CurrentValue.RequiresIdentityVerification && rolesDigest is null)
         {
             return IsAuthorizedByLegacyRecord(sealedRecord, account, tenantId);
         }
