@@ -70,11 +70,10 @@ public static class OnboardingTranslation
         settings.Set($"{invite}:TenantClaim", environment.Find(ApplicationContractKeys.OnboardingValue("tenantClaim")) ?? "tenant_id");
         settings.Set($"{invite}:EmailClaim", environment.Find(ApplicationContractKeys.OnboardingValue("emailClaim")) ?? "email");
         settings.Set($"{invite}:Lobby:Frontend:BaseUrl", RequireUrl("lobbyFrontendBaseUrl"));
+
         // The contract only ever turns recipient binding on. Its settings are layered over the rest of the
         // configuration, so writing false would silently undo a binding an operator configured directly.
-        // An empty value would otherwise read as no key, so an empty override could hide a true configured
-        // underneath it and leave invitations unbound. Only omitting the key means "not turned on here".
-        if (OptionalBoolean(environment, "requireVerifiedEmail", refuseEmpty: true) == true)
+        if (OptionalBoolean(environment, "requireVerifiedEmail") == true)
         {
             settings.Set($"{invite}:RequireVerifiedEmail", bool.TrueString);
         }
@@ -113,11 +112,13 @@ public static class OnboardingTranslation
         }
     }
 
-    static bool? OptionalBoolean(ApplicationEnvironment environment, string key, bool refuseEmpty = false)
+    // An empty value is refused rather than read as no key: an empty override could otherwise hide a true configured
+    // underneath it and switch a security check off. Only omitting the key means "not turned on here".
+    static bool? OptionalBoolean(ApplicationEnvironment environment, string key)
     {
         var flatKey = ApplicationContractKeys.OnboardingValue(key);
-        var value = environment.Find(flatKey);
-        if (value is null && !(refuseEmpty && environment.IsSetEmpty(flatKey)))
+        var value = environment.FindStrict(flatKey);
+        if (value is null)
         {
             return null;
         }
