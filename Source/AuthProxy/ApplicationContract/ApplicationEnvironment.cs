@@ -48,8 +48,7 @@ public class ApplicationEnvironment(IConfiguration configuration)
         var filePath = configuration[$"{ApplicationContractKeys.EnvironmentKey}:{key}{ApplicationContractKeys.FileSuffix}"];
         if (!string.IsNullOrWhiteSpace(filePath))
         {
-            return ReadFile(filePath, key) ?? throw new ApplicationContractException(
-                $"Environment '{Name}': the file '{filePath}' named for key '{key}' does not exist or is empty.");
+            return ReadNamedFile(filePath, key);
         }
 
         var directory = SecretsDirectory;
@@ -82,7 +81,7 @@ public class ApplicationEnvironment(IConfiguration configuration)
         var filePath = configuration[$"{ApplicationContractKeys.EnvironmentKey}:{key}{ApplicationContractKeys.FileSuffix}"];
         if (!string.IsNullOrWhiteSpace(filePath))
         {
-            return Find(key);
+            return ReadNamedFile(filePath, key);
         }
 
         var directory = SecretsDirectory;
@@ -125,6 +124,10 @@ public class ApplicationEnvironment(IConfiguration configuration)
             throw new ApplicationContractException($"The file '{path}' for key '{key}' cannot be read: {exception.GetType().Name}.");
         }
     }
+
+    string ReadNamedFile(string filePath, string key) =>
+        ReadFile(filePath, key) ?? throw new ApplicationContractException(
+            $"Environment '{Name}': the file '{filePath}' named for key '{key}' does not exist or is empty.");
 
     ApplicationContractException EmptyValue(string key) =>
         new($"Environment '{Name}': key '{key}' is set but empty.");
