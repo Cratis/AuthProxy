@@ -35,7 +35,10 @@ internal static partial class OnBehalfSessionsLogging
     [LoggerMessage(LogLevel.Warning, "The on-behalf session end store could not be reached during session termination")]
     internal static partial void SessionEndStoreCouldNotBeReachedDuringEnd(this ILogger logger);
 
-    [LoggerMessage(LogLevel.Error, "A pending on-behalf session end record {Member} could not be read and was discarded; the session stays ended but its end notification will not be retried")]
+    [LoggerMessage(LogLevel.Warning, "A pending on-behalf session end record {Member} could not be opened and was kept for a later retry")]
+    internal static partial void SessionEndRecordCouldNotBeOpened(this ILogger logger, string member);
+
+    [LoggerMessage(LogLevel.Error, "A pending on-behalf session end record {Member} was malformed and was discarded; the session stays ended but its end notification will not be retried")]
     internal static partial void SessionEndRecordDiscardedAsUnreadable(this ILogger logger, string member);
 
     [LoggerMessage(LogLevel.Debug, "The on-behalf end notification retry tick failed")]

@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using StackExchange.Redis;
 using C = Cratis.AuthProxy.Configuration;
 
 namespace Cratis.AuthProxy.Integration.Specs.OnBehalfSessions;
@@ -113,10 +114,10 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
         (await observer.Find(acknowledged.SessionId, stop)).Reason.ShouldEqual(OnBehalfSessionEndReason.GrantExpired);
     }
 
-    /// <summary>An unreadable pending record is discarded without blocking the other due ends, and its session stays ended.</summary>
+    /// <summary>A malformed pending record is discarded without blocking the other due ends, and its session stays ended.</summary>
     /// <returns>The scenario operation.</returns>
     [Fact]
-    public async Task should_discard_an_unreadable_record_and_still_deliver_the_other_ends()
+    public async Task should_discard_a_malformed_record_and_still_deliver_the_other_ends()
     {
         using var replica = Replica();
         var at = _clock.GetUtcNow();
@@ -126,7 +127,8 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
         await replica.TryRecordEnd(readable, OnBehalfSessionEndReason.EndedByActor, at, CancellationToken.None);
         var prefix = "{" + _prefix + "}:";
         var member = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes(corrupt.SessionId)));
-        await redis.Database.HashSetAsync(prefix + "end:" + member, "record", "not-a-sealed-record");
+        var malformed = _protection.CreateProtector("Cratis.AuthProxy.OnBehalfSessionEnd.v1").Protect("not a session end");
+        await redis.Database.HashSetAsync(prefix + "end:" + member, "record", malformed);
         _clock.Advance(_lease);
 
         (await replica.ClaimDue(2, CancellationToken.None)).Single().Session.ShouldEqual(readable);
@@ -135,7 +137,7 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
         (await replica.Find(corrupt.SessionId, CancellationToken.None)).Reason.ShouldEqual(OnBehalfSessionEndReason.GrantExpired);
     }
 
-    /// <summary>A key ring that cannot be reached keeps the record, which is delivered once the key ring recovers.</summary>
+    /// <summary>A record that cannot be opened because the key ring failed to refresh is kept, even though sealing still works, and is delivered once the key ring recovers.</summary>
     /// <returns>The scenario operation.</returns>
     [Fact]
     public async Task should_keep_the_record_while_the_key_ring_is_unavailable()
@@ -149,6 +151,7 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
 
         keyRing.Unavailable = true;
         (await replica.ClaimDue(1, CancellationToken.None)).ShouldBeEmpty();
+        (await redis.Database.SortedSetLengthAsync("{" + _prefix + "}:pending")).ShouldEqual(1L);
         keyRing.Unavailable = false;
         _clock.Advance(_lease);
 
@@ -183,9 +186,12 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
             return this;
         }
 
-        public byte[] Protect(byte[] plaintext) => Unavailable ? throw new CryptographicException("key ring unavailable") : _protector!.Protect(plaintext);
+        // Sealing keeps working with the cached default key while opening a record needs a key ring refresh that fails.
+        public byte[] Protect(byte[] plaintext) => _protector!.Protect(plaintext);
 
-        public byte[] Unprotect(byte[] protectedData) => Unavailable ? throw new CryptographicException("key ring unavailable") : _protector!.Unprotect(protectedData);
+        public byte[] Unprotect(byte[] protectedData) => Unavailable
+            ? throw new CryptographicException("key ring refresh failed", new RedisConnectionException(ConnectionFailureType.UnableToConnect, "key ring store unavailable"))
+            : _protector!.Unprotect(protectedData);
     }
 
     sealed class ManualTime(DateTimeOffset now) : TimeProvider

@@ -326,10 +326,24 @@ internal sealed class RedisOnBehalfSessionEnds(
             return null;
         }
 
-        var end = Unseal(sealedRecord, fields[1]);
+        string plaintext;
+        try
+        {
+            plaintext = _protector.Unprotect(sealedRecord);
+        }
+        catch (Exception exception) when (exception is CryptographicException or FormatException)
+        {
+            // Data protection reports an unreachable or not yet refreshed key ring the same way as a bad payload, so keep
+            // the record: the claim lease retries it later and its retention expiry removes it if it never opens.
+            logger.SessionEndRecordCouldNotBeOpened(member);
+            return null;
+        }
+
+        var end = Parse(plaintext, fields[1]);
         if (end is null)
         {
-            // Discard only this record so the other due ends are still delivered; the ended marker stays and keeps refusing the session.
+            // The payload opened but is malformed, so it can never be delivered. Discard only this record so the other
+            // due ends are still delivered; the ended marker stays and keeps refusing the session.
             await db.ScriptEvaluateAsync(RemoveScript, [RecordKey(member), PendingKey], [member]).WaitAsync(ct);
             logger.SessionEndRecordDiscardedAsUnreadable(member);
         }
@@ -337,35 +351,16 @@ internal sealed class RedisOnBehalfSessionEnds(
         return end;
     }
 
-    OnBehalfPendingEnd? Unseal(string sealedRecord, RedisValue attempts)
+    static OnBehalfPendingEnd? Parse(string plaintext, RedisValue attempts)
     {
         try
         {
-            var record = JsonSerializer.Deserialize<EndRecord>(_protector.Unprotect(sealedRecord));
+            var record = JsonSerializer.Deserialize<EndRecord>(plaintext);
             return record?.Session is null ? null : new(record.Session, record.Reason, record.EndedAt, (int)attempts);
-        }
-        catch (CryptographicException) when (KeyRingUsable())
-        {
-            return null;
         }
         catch (Exception exception) when (exception is JsonException or FormatException or InvalidCastException or OverflowException)
         {
             return null;
-        }
-    }
-
-    // A CryptographicException is also how data protection reports an unreachable key ring. Only a key ring that can
-    // seal and open a probe proves the record itself is unreadable; otherwise the exception propagates as a store failure.
-    bool KeyRingUsable()
-    {
-        try
-        {
-            const string probe = "probe";
-            return _protector.Unprotect(_protector.Protect(probe)) == probe;
-        }
-        catch (Exception exception) when (StoreFailed(exception))
-        {
-            return false;
         }
     }
 
