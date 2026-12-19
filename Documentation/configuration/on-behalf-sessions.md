@@ -103,7 +103,7 @@ The response also has `rehearsal`: the [rehearsal](rehearsals.md#on-behalf-sessi
 Ends the session the request carries, notifies the application and removes the cookie, the identity details
 cookie and the sealed identity authorization record. It answers `204 No Content`, including when there was no
 session. When the application did not acknowledge the end notification the session has still ended, and the
-answer is `502` with `ended-not-acknowledged`.
+answer is `502` with `ended-not-acknowledged`. AuthProxy keeps retrying the notification in the background.
 
 Ending a session has no body to prove where the request came from, so it requires one of
 `Sec-Fetch-Site: same-origin`, an `Origin` equal to AuthProxy's own, or `Content-Type: application/json`. A
@@ -142,10 +142,12 @@ checked.
 - A request routed to a service the session may not reach is refused with `403`, carrying the response header
   `x-cratis-on-behalf-refused: service-not-permitted`. The session goes on. See
   [Which services a session reaches](#which-services-a-session-reaches).
-- A request to an invitation, registration or account-link path, or one carrying a pending invitation or
-  registration, ends the session with `identity-flow-started` and continues as the **actor**. Those flows act on
-  the signed-in person's own account and must never run as the represented user. The response carries
-  `x-cratis-on-behalf-ended: identity-flow-started`.
+- A request to an invitation or registration path, one carrying a pending invitation or registration, or a
+  confirmed credential link ends the session with `identity-flow-started` and continues as the **actor**. These
+  flows act on the signed-in person's own account, not the represented user's. The response carries
+  `x-cratis-on-behalf-ended: identity-flow-started`. For credential linking, this happens before the provider
+  challenge. If the application does not acknowledge the end, the session still ends, but AuthProxy returns `502`
+  without starting the challenge.
 - A request whose session has just ended is refused with `403`, carrying the response header
   `x-cratis-on-behalf-ended: <reason>`. It is never forwarded as the actor instead. The response also expires the
   identity details cookie and the sealed identity authorization record, so the frontend stops showing the
@@ -210,9 +212,9 @@ ended or revoked by identifier.
 :::caution[The grant check is the authority on which sessions are live]
 Answer not live (`{ "live": false }`, `403` or `404`) for any `sid` the application has recorded as **ended**,
 and for any `sid` it has **never acknowledged as started**. This is a requirement, not an option. AuthProxy
-remembers ended sessions only in memory, on the instance that ended them, so another replica or a restarted
-instance has nothing but the grant check to refuse a copy of an ended session's cookie. Refusing an
-unacknowledged `sid` means a session the application has no record of can never be live, whatever happened to
+shares ended sessions across replicas only with `OnBehalf:SessionStore: Redis`. With the default `Local` store,
+another replica or a restarted instance relies on the grant check to refuse a copy of an ended session's cookie.
+Refusing an unacknowledged `sid` means a session the application has no record of can never be live, whatever happened to
 the started notification.
 :::
 
@@ -296,11 +298,14 @@ issued, so a session the application never recorded cannot exist.
 | `represented-identity-denied` | The application's identity endpoint refused the represented user in the tenant. |
 | `identity-flow-started` | The browser entered an invitation, registration or account-link flow, which runs as the actor. |
 
-Answer with any `2xx` status. The session has ended whatever you answer, so this notification is not retried.
-It is bounded by `OnBehalf:Timeout` and is not tied to the request that ended the session, so an actor closing the
-tab does not cancel it.
-AuthProxy notifies once per session on each instance. A session ended by revoking the grant can still be noticed
-by more than one AuthProxy replica, so record an end idempotently by `sessionId`.
+Answer with any `2xx` status. The session has ended whatever you answer. The first notification is sent inline,
+is bounded by `OnBehalf:Timeout`, and is not tied to the request that ended the session. If it isn't acknowledged,
+AuthProxy retries in the background: the delay starts at 5 seconds and doubles to a 5-minute cap, with ±20%
+jitter. It stops retrying after 24 hours from the first end and logs an error with the session ID.
+
+Delivery is at least once; record an end idempotently by `sessionId`. Retries of a recorded end send the same body,
+including the original `endedAt` and `reason`, with a fresh attestation token. With Redis configured, any replica
+can deliver a pending notification, including after the replica that recorded it restarts.
 
 The notification is sent when AuthProxy notices the end. A session that ends because its actor simply stops
 making requests is reported at the next request, or never. Treat `expiresAt` from the started notification as
@@ -466,6 +471,9 @@ AuthProxy publishes no JWKS document. Pin the public keys in the application's c
 | `OnBehalf:ActorAuthorization:RequiredClaims` | required | The claims an actor must carry, with the same semantics as [authorization requirements](authorization.md). At least one is required. They apply on top of the deployment's own requirements. |
 | `OnBehalf:RecheckInterval` | `00:00:30` | How long a live answer is trusted. Between 1 second and 5 minutes. This is the longest a revoked grant can go on being honored on one instance. |
 | `OnBehalf:MaximumLifetime` | `01:00:00` | The longest a session may last, however long the grant is valid. Between 1 minute and 24 hours. |
+| `OnBehalf:SessionStore` | `Local` | `Local` keeps ended sessions and pending notifications in memory. `Redis` shares them across replicas. |
+| `OnBehalf:Redis:ConnectionString` | unset | Required in Redis mode. Supply it as a secret. |
+| `OnBehalf:Redis:KeyPrefix` | `Cratis.AuthProxy:OnBehalf` | Namespace for the store. Use 1–128 printable ASCII characters, excluding spaces and braces. |
 | `OnBehalf:Timeout` | `00:00:10` | How long AuthProxy waits for each call to the application. Between 1 and 60 seconds. |
 | `OnBehalf:OmitActorHeaderOnBackChannelCalls` | `false` | Omits only `x-cratis-on-behalf-actor` from grant checks and session started/ended notifications. The receiver must verify the attestation and derive the actor from `act`. Forwarded requests and identity calls are unchanged. |
 | `OnBehalf:Attestation:Issuer` | required | Written to `iss`. |
@@ -479,10 +487,31 @@ Environment variables use the `Cratis__AuthProxy__OnBehalf__` prefix, for exampl
 
 AuthProxy validates the section at startup and refuses to start with an unknown service, a `Services` list that
 names an unknown service or leaves out `Service` or a `Required` identity verifier, no actor requirement, missing
-or unusable signing keys, or a value outside its range.
+or unusable signing keys, a value outside its range, or an invalid session store configuration.
 
 To rotate a key, add the new key to `SigningKeys`, publish its public half to the application, then move
 `ActiveKeyId` to it. Keep the previous key until every token it signed has expired.
+
+### Session store
+
+Use `Local` (the default) for an in-memory store. AuthProxy logs a startup warning when on-behalf sessions use
+`Local`: only the replica that recorded the end refuses the ended session and retries its notification. Both
+records are lost on restart. Leave `OnBehalf:Redis` unset in this mode.
+
+Use `Redis` to share ended sessions and pending notifications across replicas. Restart AuthProxy after changing
+the store or its Redis settings. Enable Redis persistence and use the `noeviction` policy; loss of Redis data
+can lose ended-session records and pending notifications. Use a dedicated `KeyPrefix` per deployment. This store
+is separate from `DataProtection:Redis` and `Dpop:ReplayStore:Redis`. Replicas must share the same
+[data protection key ring](data-protection.md) to read pending records, which AuthProxy seals before writing them.
+Supply the connection string as a secret, for example as `Cratis__AuthProxy__OnBehalf__Redis__ConnectionString`.
+
+| Operation when Redis is unavailable | Result |
+|---|---|
+| Start a session | `503 unavailable`; AuthProxy does not check the grant, notify the application, or issue a cookie. |
+| Resolve a session for its actor | `503`; AuthProxy retains the cookie and does not use a cached grant. If this replica already knows the session ended, it still refuses it as ended. |
+| Resolve a session without its actor | AuthProxy ends the session and continues without it. |
+| End a session | AuthProxy clears the cookie and identity state, logs a warning, records the end in memory on this replica, and sends the inline notification as usual. |
+| Retry end notifications | AuthProxy retries from the local buffer and moves buffered ends to Redis when it returns. Ends still buffered when this replica restarts are lost. |
 
 ---
 
@@ -499,9 +528,9 @@ To rotate a key, add the new key to `SigningKeys`, publish its public half to th
 - **The cookie is worth nothing alone.** It holds the protected session record, sealed with the deployment's
   [data protection keys](data-protection.md), and never any credential or the represented user's details.
   A request whose signed-in caller is not the actor it names ends the session instead of using it.
-- **Ended sessions stay ended only if the grant check says so.** AuthProxy records an ended session in memory, on
-  the instance that ended it. Another replica, or the same instance after a restart, refuses a copy of that
-  session's cookie only because the grant check answers not live for its `sid`. That is why the grant check
+- **The grant check stays authoritative for ended sessions.** Only the Redis store shares ended sessions
+  across replicas. With the default `Local` store, another replica or a restarted instance relies on the grant
+  check to refuse a copy of an ended session's cookie. In both modes the grant check
   [must refuse](#what-the-application-implements) every `sid` recorded as ended and every `sid` never
   acknowledged as started.
 - **No credentials cross.** The represented user's sign-in is never used. The actor's own credentials are never

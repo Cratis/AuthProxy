@@ -36,6 +36,12 @@ public class OnBehalf
     /// </summary>
     public string Service { get; set; } = string.Empty;
 
+    /// <summary>Gets or sets the ended-session store. Defaults to per-replica in-memory storage.</summary>
+    public OnBehalfSessionStore SessionStore { get; set; } = OnBehalfSessionStore.Local;
+
+    /// <summary>Gets or sets the Redis settings. Leave unset when using local storage.</summary>
+    public OnBehalfRedis? Redis { get; set; }
+
     /// <summary>
     /// Gets or sets whether to omit the actor header on application grant checks and session started/ended
     /// notifications. Defaults to false. The receiver must verify the attestation and derive the actor from its
