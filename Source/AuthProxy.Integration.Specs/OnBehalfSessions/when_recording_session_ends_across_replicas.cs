@@ -1,0 +1,135 @@
+// Copyright (c) Cratis. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Cratis.AuthProxy.OnBehalfSessions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using C = Cratis.AuthProxy.Configuration;
+
+namespace Cratis.AuthProxy.Integration.Specs.OnBehalfSessions;
+
+/// <summary>Exercises shared end records, retry leases and outage recovery against Redis.</summary>
+/// <param name="redis">The shared Redis process.</param>
+[Collection(RedisReplayCollection.Name)]
+public class when_recording_session_ends_across_replicas(RedisReplayFixture redis) : Specification
+{
+    static readonly TimeSpan _lease = TimeSpan.FromSeconds(6);
+    readonly string _prefix = "on-behalf-spec-" + Guid.NewGuid().ToString("N");
+    readonly EphemeralDataProtectionProvider _protection = new();
+    readonly ManualTime _clock = new(DateTimeOffset.UtcNow);
+
+    /// <summary>Only the first replica records the end, and both replicas see why it ended.</summary>
+    /// <returns>The scenario operation.</returns>
+    [Fact]
+    public async Task should_revoke_the_session_on_both_replicas_and_preserve_the_original_end()
+    {
+        using var first = Replica();
+        using var second = Replica();
+        var at = _clock.GetUtcNow();
+        var session = Session(at);
+        var results = await Task.WhenAll(
+            first.TryRecordEnd(session, OnBehalfSessionEndReason.GrantExpired, at, CancellationToken.None),
+            second.TryRecordEnd(session, OnBehalfSessionEndReason.EndedByActor, at, CancellationToken.None));
+        results.Count(recorded => recorded).ShouldEqual(1);
+        var expected = results[0] ? OnBehalfSessionEndReason.GrantExpired : OnBehalfSessionEndReason.EndedByActor;
+        (await first.Find(session.SessionId, CancellationToken.None)).Reason.ShouldEqual(expected);
+        (await second.Find(session.SessionId, CancellationToken.None)).Reason.ShouldEqual(expected);
+
+        _clock.Advance(TimeSpan.FromHours(24));
+        (await second.TryRecordEnd(session, OnBehalfSessionEndReason.ActorChanged, _clock.GetUtcNow(), CancellationToken.None)).ShouldBeFalse();
+        var pending = (await second.ClaimDue(1, CancellationToken.None)).Single();
+        pending.Reason.ShouldEqual(expected);
+        pending.EndedAt.ShouldEqual(at);
+        OnBehalfEndRetryPolicy.IsExhausted(pending.EndedAt, _clock.GetUtcNow()).ShouldBeTrue();
+    }
+
+    /// <summary>Another replica can claim an abandoned lease, while Redis never exposes the session data in plaintext.</summary>
+    /// <returns>The scenario operation.</returns>
+    [Fact]
+    public async Task should_lease_the_sealed_notification_to_another_replica_after_the_claim_expires()
+    {
+        using var first = Replica();
+        using var second = Replica();
+        var at = _clock.GetUtcNow();
+        var session = Session(at);
+        await first.TryRecordEnd(session, OnBehalfSessionEndReason.GrantExpired, at, CancellationToken.None);
+        _clock.Advance(_lease);
+        (await first.ClaimDue(1, CancellationToken.None)).Single().Session.ShouldEqual(session);
+        (await second.ClaimDue(1, CancellationToken.None)).ShouldBeEmpty();
+        _clock.Advance(_lease);
+        (await second.ClaimDue(1, CancellationToken.None)).Single().Session.ShouldEqual(session);
+
+        var prefix = "{" + _prefix + "}:";
+        var members = await redis.Database.SortedSetRangeByRankAsync(prefix + "pending");
+        var member = members.Single().ToString();
+        member.Contains(session.SessionId, StringComparison.Ordinal).ShouldBeFalse();
+        var stored = (await redis.Database.HashGetAsync(prefix + "end:" + member, "record")).ToString();
+        string.IsNullOrEmpty(stored).ShouldBeFalse();
+        stored.Contains(session.SessionId, StringComparison.Ordinal).ShouldBeFalse();
+        stored.Contains(session.Subject, StringComparison.Ordinal).ShouldBeFalse();
+        new OnBehalfSessionProtector(_protection).TryUnprotect(stored, out _).ShouldBeFalse();
+    }
+
+    /// <summary>During an outage the other replica fails closed, and recovery shares the buffered end.</summary>
+    /// <returns>The scenario operation.</returns>
+    [Fact]
+    public async Task should_buffer_the_end_during_an_outage_and_share_it_on_recovery()
+    {
+        var buffer = new LocalOnBehalfSessionEnds(_clock, lease: _lease);
+        using var first = Replica(buffer);
+        using var second = Replica();
+        var at = _clock.GetUtcNow();
+        var session = Session(at);
+        var acknowledged = session with { SessionId = "acknowledged-session" };
+        var stop = CancellationToken.None;
+        await redis.Stop();
+        try
+        {
+            (await first.TryRecordEnd(session, OnBehalfSessionEndReason.EndedByActor, at, stop)).ShouldBeTrue();
+            await first.Completed(session.SessionId, false, stop);
+            (await first.Find(session.SessionId, stop)).Status.ShouldEqual(OnBehalfEndLookupStatus.Ended);
+            (await second.Find(session.SessionId, stop)).Status.ShouldEqual(OnBehalfEndLookupStatus.Unavailable);
+            await first.TryRecordEnd(acknowledged, OnBehalfSessionEndReason.GrantExpired, at, stop);
+            await first.Completed(acknowledged.SessionId, true, stop);
+        }
+        finally
+        {
+            await redis.Start();
+        }
+
+        _clock.Advance(TimeSpan.FromSeconds(7));
+        // Testcontainers can remap the host port. Keep the first replica's buffer, but reconnect both
+        // stores to the fixture's new endpoint.
+        using var recovered = Replica(buffer);
+        using var observer = Replica();
+        var pending = (await recovered.ClaimDue(2, stop)).Single();
+        pending.Session.ShouldEqual(session);
+        pending.Attempts.ShouldEqual(1);
+        (await observer.Find(session.SessionId, stop)).Reason.ShouldEqual(OnBehalfSessionEndReason.EndedByActor);
+        (await observer.Find(acknowledged.SessionId, stop)).Reason.ShouldEqual(OnBehalfSessionEndReason.GrantExpired);
+    }
+
+    static OnBehalfSession Session(DateTimeOffset at) => new(
+        "original-session-id", new("provider", "actor", "actor@example.test"), "tenant", "represented-subject", "issue", at, at.AddHours(1));
+
+    RedisOnBehalfSessionEnds Replica(LocalOnBehalfSessionEnds? buffer = null)
+    {
+        var options = Options.Create(new C.AuthProxy
+        {
+            OnBehalf = new()
+            {
+                SessionStore = C.OnBehalfSessionStore.Redis,
+                Redis = new() { ConnectionString = redis.Endpoint, KeyPrefix = _prefix },
+            },
+        });
+        return new(options, _clock, _protection, buffer ?? new(_clock, lease: _lease), NullLogger<RedisOnBehalfSessionEnds>.Instance, _lease);
+    }
+
+    sealed class ManualTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+
+        public void Advance(TimeSpan elapsed) => now = now.Add(elapsed);
+    }
+}

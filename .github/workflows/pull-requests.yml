@@ -51,6 +51,8 @@ jobs:
         with:
           filters: |
             redis-replay:
+              - "Source/AuthProxy/OnBehalfSessions/**"
+              - "Source/AuthProxy/Configuration/OnBehalf*.cs"
               - "Source/AuthProxy/BearerRoutes/**"
               - "Source/AuthProxy/Configuration/Dpop*.cs"
               - "Source/AuthProxy/Configuration/BearerRoute*.cs"
