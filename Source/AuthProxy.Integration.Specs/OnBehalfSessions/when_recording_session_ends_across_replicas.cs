@@ -135,10 +135,30 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
         (await replica.Find(corrupt.SessionId, CancellationToken.None)).Reason.ShouldEqual(OnBehalfSessionEndReason.GrantExpired);
     }
 
+    /// <summary>A key ring that cannot be reached keeps the record, which is delivered once the key ring recovers.</summary>
+    /// <returns>The scenario operation.</returns>
+    [Fact]
+    public async Task should_keep_the_record_while_the_key_ring_is_unavailable()
+    {
+        var keyRing = new SwitchableProtection(_protection);
+        using var replica = Replica(protection: keyRing);
+        var at = _clock.GetUtcNow();
+        var session = Session(at);
+        await replica.TryRecordEnd(session, OnBehalfSessionEndReason.GrantExpired, at, CancellationToken.None);
+        _clock.Advance(_lease);
+
+        keyRing.Unavailable = true;
+        (await replica.ClaimDue(1, CancellationToken.None)).ShouldBeEmpty();
+        keyRing.Unavailable = false;
+        _clock.Advance(_lease);
+
+        (await replica.ClaimDue(1, CancellationToken.None)).Single().Session.ShouldEqual(session);
+    }
+
     static OnBehalfSession Session(DateTimeOffset at) => new(
         "original-session-id", new("provider", "actor", "actor@example.test"), "tenant", "represented-subject", "issue", at, at.AddHours(1));
 
-    RedisOnBehalfSessionEnds Replica(LocalOnBehalfSessionEnds? buffer = null)
+    RedisOnBehalfSessionEnds Replica(LocalOnBehalfSessionEnds? buffer = null, IDataProtectionProvider? protection = null)
     {
         var options = Options.Create(new C.AuthProxy
         {
@@ -148,7 +168,24 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
                 Redis = new() { ConnectionString = redis.Endpoint, KeyPrefix = _prefix },
             },
         });
-        return new(options, _clock, _protection, buffer ?? new(_clock, lease: _lease), NullLogger<RedisOnBehalfSessionEnds>.Instance, _lease);
+        return new(options, _clock, protection ?? _protection, buffer ?? new(_clock, lease: _lease), NullLogger<RedisOnBehalfSessionEnds>.Instance, _lease);
+    }
+
+    sealed class SwitchableProtection(IDataProtectionProvider inner) : IDataProtectionProvider, IDataProtector
+    {
+        IDataProtector? _protector;
+
+        public bool Unavailable { get; set; }
+
+        public IDataProtector CreateProtector(string purpose)
+        {
+            _protector = inner.CreateProtector(purpose);
+            return this;
+        }
+
+        public byte[] Protect(byte[] plaintext) => Unavailable ? throw new CryptographicException("key ring unavailable") : _protector!.Protect(plaintext);
+
+        public byte[] Unprotect(byte[] protectedData) => Unavailable ? throw new CryptographicException("key ring unavailable") : _protector!.Unprotect(protectedData);
     }
 
     sealed class ManualTime(DateTimeOffset now) : TimeProvider

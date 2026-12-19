@@ -330,8 +330,8 @@ internal sealed class RedisOnBehalfSessionEnds(
         if (end is null)
         {
             // Discard only this record so the other due ends are still delivered; the ended marker stays and keeps refusing the session.
-            logger.SessionEndRecordDiscardedAsUnreadable(member);
             await db.ScriptEvaluateAsync(RemoveScript, [RecordKey(member), PendingKey], [member]).WaitAsync(ct);
+            logger.SessionEndRecordDiscardedAsUnreadable(member);
         }
 
         return end;
@@ -344,9 +344,28 @@ internal sealed class RedisOnBehalfSessionEnds(
             var record = JsonSerializer.Deserialize<EndRecord>(_protector.Unprotect(sealedRecord));
             return record?.Session is null ? null : new(record.Session, record.Reason, record.EndedAt, (int)attempts);
         }
-        catch (Exception exception) when (exception is CryptographicException or JsonException or FormatException or InvalidCastException or OverflowException)
+        catch (CryptographicException) when (KeyRingUsable())
         {
             return null;
+        }
+        catch (Exception exception) when (exception is JsonException or FormatException or InvalidCastException or OverflowException)
+        {
+            return null;
+        }
+    }
+
+    // A CryptographicException is also how data protection reports an unreachable key ring. Only a key ring that can
+    // seal and open a probe proves the record itself is unreadable; otherwise the exception propagates as a store failure.
+    bool KeyRingUsable()
+    {
+        try
+        {
+            const string probe = "probe";
+            return _protector.Unprotect(_protector.Protect(probe)) == probe;
+        }
+        catch (Exception exception) when (StoreFailed(exception))
+        {
+            return false;
         }
     }
 
