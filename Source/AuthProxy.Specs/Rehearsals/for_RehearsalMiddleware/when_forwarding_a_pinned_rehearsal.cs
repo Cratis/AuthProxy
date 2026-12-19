@@ -26,6 +26,7 @@ public class when_forwarding_a_pinned_rehearsal
     const string Client = "machine";
     const string Prefix = "/api";
     const string Rehearsal = "Staging";
+    const string AnonymousPath = Prefix + "/public/orders";
 
     [Theory]
     [InlineData(true)]
@@ -36,18 +37,55 @@ public class when_forwarding_a_pinned_rehearsal
         await using var app = await Start(backend, issuedToken, reload: false);
         using var response = await Request(app, issuedToken);
 
-        response.StatusCode.ShouldEqual(HttpStatusCode.Forbidden);
-        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        body.RootElement.GetProperty("error").GetString().ShouldEqual("rehearsal_unsupported");
+        await ShouldBeRefused(response);
+        backend.Requests.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task should_refuse_a_pinned_rehearsal_on_an_anonymous_route_of_a_v1_service_without_sending(bool issuedToken)
+    {
+        using var backend = new RecordingBackend();
+        await using var app = await Start(backend, issuedToken, reload: false, version: "v1", anonymous: true);
+        using var response = await Request(app, issuedToken, AnonymousPath);
+
+        await ShouldBeRefused(response);
         backend.Requests.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task should_forward_the_rehearsal_with_its_original_proof_when_signing_reloads()
+    public async Task should_refuse_a_pinned_rehearsal_on_a_non_proxy_endpoint_without_sending()
     {
         using var backend = new RecordingBackend();
-        await using var app = await Start(backend, issuedToken: true, reload: true);
-        using var response = await Request(app, issuedToken: true);
+        await using var app = await Start(backend, issuedToken: false, reload: false, version: "v1");
+        using var response = await Request(app, issuedToken: false, "/local");
+
+        await ShouldBeRefused(response);
+        backend.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task should_forward_a_browser_rehearsal_selection_to_a_v2_backend_without_rehearsal_headers()
+    {
+        using var backend = new RecordingBackend();
+        await using var app = await Start(backend, issuedToken: false, reload: false, browser: true);
+        using var response = await Request(app, issuedToken: false);
+
+        response.StatusCode.ShouldEqual(HttpStatusCode.OK);
+        var sent = Assert.Single(backend.Requests);
+        sent.Rehearsal.ShouldBeNull();
+        sent.Proof.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task should_forward_the_rehearsal_with_its_original_proof_when_signing_reloads(bool issuedToken)
+    {
+        using var backend = new RecordingBackend();
+        await using var app = await Start(backend, issuedToken, reload: true);
+        using var response = await Request(app, issuedToken);
 
         response.StatusCode.ShouldEqual(HttpStatusCode.OK);
         var sent = Assert.Single(backend.Requests);
@@ -55,10 +93,17 @@ public class when_forwarding_a_pinned_rehearsal
         Assert.StartsWith("v3.preview.", sent.Proof, StringComparison.Ordinal);
     }
 
-    static async Task<WebApplication> Start(RecordingBackend backend, bool issuedToken, bool reload)
+    static async Task ShouldBeRefused(HttpResponseMessage response)
+    {
+        response.StatusCode.ShouldEqual(HttpStatusCode.Forbidden);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        body.RootElement.GetProperty("error").GetString().ShouldEqual("rehearsal_unsupported");
+    }
+
+    static async Task<WebApplication> Start(RecordingBackend backend, bool issuedToken, bool reload, string? version = null, bool anonymous = false, bool browser = false)
     {
         var options = Substitute.For<IOptionsMonitor<C.AuthProxy>>();
-        options.CurrentValue.Returns(Configuration(issuedToken, reload ? "v1" : "v2"));
+        options.CurrentValue.Returns(Configuration(issuedToken, version ?? (reload ? "v1" : "v2"), anonymous));
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(options);
@@ -68,7 +113,10 @@ public class when_forwarding_a_pinned_rehearsal
         var selectionLock = Substitute.For<IRehearsalSelectionLock>();
         selectionLock.IsOpen.Returns(true);
         builder.Services.AddSingleton(selectionLock);
-        builder.Services.AddSingleton(Substitute.For<IRehearsalConfirmations>());
+        var confirmations = Substitute.For<IRehearsalConfirmations>();
+        confirmations.Confirm(Arg.Any<HttpContext>(), Arg.Any<string?>(), Arg.Any<RehearsalConfirmationPurpose>())
+            .Returns(new RehearsalConfirmation(RehearsalConfirmationStatus.Confirmed, Rehearsal, OverridePermission.None));
+        builder.Services.AddSingleton(confirmations);
         builder.Services.AddSingleton(Substitute.For<IBearerTokenValidator>());
         builder.Services.AddSingleton(Substitute.For<IBearerTokenIntrospector>());
         builder.Services.AddSingleton(Substitute.For<IAccessPolicy>());
@@ -79,7 +127,7 @@ public class when_forwarding_a_pinned_rehearsal
         builder.Services.AddSingleton<IForwarderHttpClientFactory>(services => new BackendClients(backend, reload ? services.GetRequiredService<IForwardedIdentitySigner>() : null));
         if (reload)
         {
-            builder.Services.AddSingleton<ITransformProvider>(new ReloadOptions(() => options.CurrentValue.Returns(Configuration(issuedToken, "v2"))));
+            builder.Services.AddSingleton<ITransformProvider>(new ReloadOptions(() => options.CurrentValue.Returns(Configuration(issuedToken, "v2", anonymous))));
         }
 
         var app = builder.Build();
@@ -93,19 +141,25 @@ public class when_forwarding_a_pinned_rehearsal
         {
             app.Use((context, next) =>
             {
-                UseActiveOnBehalfSession(context);
+                UseActiveOnBehalfSession(context, browser);
+                if (browser)
+                {
+                    SelectRehearsalCookie(context);
+                }
+
                 return next(context);
             });
         }
 
         app.UseAuthorization();
         app.UseMiddleware<RehearsalMiddleware>();
+        app.MapGet("/local", () => "local");
         app.UseReverseProxy();
         await app.StartAsync(TestContext.Current.CancellationToken);
         return app;
     }
 
-    static C.AuthProxy Configuration(bool issuedToken, string version) => new()
+    static C.AuthProxy Configuration(bool issuedToken, string version, bool anonymous) => new()
     {
         Rehearsals = new() { Clients = new Dictionary<string, string> { [Client] = Rehearsal } },
         Services = new Dictionary<string, C.Service>
@@ -115,15 +169,16 @@ public class when_forwarding_a_pinned_rehearsal
                 Backend = new() { BaseUrl = "https://backend.test" },
                 ClientCredentials = issuedToken ? new() { RoutePrefix = Prefix, VerificationPath = "/verify" } : null,
                 BearerRoutes = issuedToken ? [new() { PathPrefix = Prefix, Issuers = [new() { Issuer = "https://issuer.test" }], Audiences = ["portal-api"] }] : [],
+                AnonymousPaths = anonymous ? [Prefix + "/public"] : [],
                 ForwardedIdentity = new() { Version = version, Audience = "portal", KeyId = "preview", SecretBase64 = Convert.ToBase64String(new byte[32]) },
             },
         },
     };
 
-    static void UseActiveOnBehalfSession(HttpContext context)
+    static void UseActiveOnBehalfSession(HttpContext context, bool browser)
     {
         context.User = new(new ClaimsIdentity([new Claim("oid", "support")], "browser"));
-        var principal = new ClientPrincipal { IdentityProvider = "aad", UserId = "represented" };
+        var principal = new ClientPrincipal { IdentityProvider = "aad", UserId = "represented", UserDetails = "Represented" };
         var now = DateTimeOffset.UtcNow;
         var session = new OnBehalfSession("session", new("aad", "support", "Support"), "tenant", "represented", "issue", now, now.AddMinutes(5)) { Rehearsal = Rehearsal };
         var attestations = Substitute.For<IOnBehalfAttestations>();
@@ -133,13 +188,25 @@ public class when_forwarding_a_pinned_rehearsal
                 call[4] = "test-assertion";
                 return true;
             });
-        context.SetOnBehalf(new(session, principal, "test-actor", attestations));
+        if (!browser)
+        {
+            context.SetOnBehalf(new(session, principal, "test-actor", attestations));
+        }
     }
 
-    static async Task<HttpResponseMessage> Request(WebApplication app, bool issuedToken)
+    static void SelectRehearsalCookie(HttpContext context)
+    {
+        // Mint the signed-in account's own selection cookie, then present it as the browser would.
+        context.RequestServices.GetRequiredService<RehearsalCookies>().WriteRehearsal(context, Rehearsal);
+        var cookie = context.Response.Headers.SetCookie.ToString().Split(';')[0];
+        context.Response.Headers.Remove("Set-Cookie");
+        context.Request.Headers.Cookie = cookie;
+    }
+
+    static async Task<HttpResponseMessage> Request(WebApplication app, bool issuedToken, string path = Prefix + "/orders")
     {
         using var client = app.GetTestClient();
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://portal.test{Prefix}/orders");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://portal.test{path}");
         if (issuedToken)
         {
             var protector = app.Services.GetRequiredService<ClientCredentialsTokenProtector>();

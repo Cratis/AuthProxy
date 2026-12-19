@@ -43,13 +43,19 @@ public class RehearsalMiddleware(RequestDelegate next, RehearsalEndpoints endpoi
 
     static bool TryCaptureForwardingDecision(HttpContext context, ForwardedRehearsal rehearsal)
     {
-        if (rehearsal.IsEmpty || ServiceSelection.FromRoute(context) is not { } serviceName)
+        if (rehearsal.IsEmpty)
         {
             return true;
         }
 
-        var config = context.RequestServices.GetRequiredService<IOptionsMonitor<C.AuthProxy>>().CurrentValue;
-        config.Services.TryGetValue(serviceName, out var service);
+        // A request that resolves no service has nowhere a pinned rehearsal could go; fail closed for it.
+        C.Service? service = null;
+        if (ServiceSelection.FromRoute(context) is { } serviceName)
+        {
+            var config = context.RequestServices.GetRequiredService<IOptionsMonitor<C.AuthProxy>>().CurrentValue;
+            config.Services.TryGetValue(serviceName, out service);
+        }
+
         if (!RehearsalHeaders.AreForwardedTo(service) || AnonymousPaths.IsAnonymousRoute(context))
         {
             return rehearsal.Rehearsal is null || !IsMachineOrDelegated(context);
