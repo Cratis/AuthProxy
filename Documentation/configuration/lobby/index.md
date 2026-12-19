@@ -43,11 +43,10 @@ Lobby: the Lobby rows are unchanged, and the destination applies only where the 
 including when the Lobby is selected but not configured. A reopened, already completed invitation link also goes to it
 instead of `/`.
 
-The value must be a same-site relative path starting with a single `/`, made only of printable ASCII (percent-encode
-anything else, for example `/caf%C3%A9`), with no fragment (`#`). In the path, `%` may only introduce a two-digit
-hex escape, and never an encoded slash, backslash or dot (`%2F`, `%5C`, `%2E`); dot segments (`.` and `..`) are refused.
-Absolute URLs, `//` and `/\` authorities and backslashes are refused, as are paths under `/invite` (which would loop)
-and `/.cratis` (proxy endpoints), however they are spelled. An unsafe value is ignored: the flow lands where it does
+The value must be a same-site relative path starting with a single `/`, made only of plain printable ASCII: no
+percent-encoding at all (any `%` is refused, so non-ASCII paths cannot be used), no fragment (`#`), and no dot segments
+(`.` or `..`). Absolute URLs, `//` and `/\` authorities and backslashes are refused, as are paths under `/invite` (which would loop)
+and `/.cratis` (proxy endpoints). An unsafe value is ignored: the flow lands where it does
 without the claim, and AuthProxy logs a warning that never includes the value. The claim is signed by the invitation issuer, like `TenantClaim`.
 
 ## Shared configuration
