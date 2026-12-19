@@ -1,7 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Net.Http.Json;
 using Cratis.AuthProxy.for_LinkMiddleware.given;
 using Cratis.AuthProxy.OnBehalfSessions;
 using Cratis.AuthProxy.OnBehalfSessions.given;
