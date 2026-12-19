@@ -326,8 +326,28 @@ internal sealed class RedisOnBehalfSessionEnds(
             return null;
         }
 
-        var record = JsonSerializer.Deserialize<EndRecord>(_protector.Unprotect(sealedRecord));
-        return record is null ? null : new(record.Session, record.Reason, record.EndedAt, (int)fields[1]);
+        var end = Unseal(sealedRecord, fields[1]);
+        if (end is null)
+        {
+            // Discard only this record so the other due ends are still delivered; the ended marker stays and keeps refusing the session.
+            logger.SessionEndRecordDiscardedAsUnreadable(member);
+            await db.ScriptEvaluateAsync(RemoveScript, [RecordKey(member), PendingKey], [member]).WaitAsync(ct);
+        }
+
+        return end;
+    }
+
+    OnBehalfPendingEnd? Unseal(string sealedRecord, RedisValue attempts)
+    {
+        try
+        {
+            var record = JsonSerializer.Deserialize<EndRecord>(_protector.Unprotect(sealedRecord));
+            return record?.Session is null ? null : new(record.Session, record.Reason, record.EndedAt, (int)attempts);
+        }
+        catch (Exception exception) when (exception is CryptographicException or JsonException or FormatException or InvalidCastException or OverflowException)
+        {
+            return null;
+        }
     }
 
     sealed record EndRecord(OnBehalfSession Session, OnBehalfSessionEndReason Reason, DateTimeOffset EndedAt);

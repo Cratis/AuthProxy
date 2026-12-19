@@ -1,8 +1,11 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Security.Cryptography;
+using System.Text;
 using Cratis.AuthProxy.OnBehalfSessions;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using C = Cratis.AuthProxy.Configuration;
@@ -108,6 +111,28 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
         pending.Attempts.ShouldEqual(1);
         (await observer.Find(session.SessionId, stop)).Reason.ShouldEqual(OnBehalfSessionEndReason.EndedByActor);
         (await observer.Find(acknowledged.SessionId, stop)).Reason.ShouldEqual(OnBehalfSessionEndReason.GrantExpired);
+    }
+
+    /// <summary>An unreadable pending record is discarded without blocking the other due ends, and its session stays ended.</summary>
+    /// <returns>The scenario operation.</returns>
+    [Fact]
+    public async Task should_discard_an_unreadable_record_and_still_deliver_the_other_ends()
+    {
+        using var replica = Replica();
+        var at = _clock.GetUtcNow();
+        var corrupt = Session(at) with { SessionId = "corrupt-session" };
+        var readable = Session(at) with { SessionId = "readable-session" };
+        await replica.TryRecordEnd(corrupt, OnBehalfSessionEndReason.GrantExpired, at, CancellationToken.None);
+        await replica.TryRecordEnd(readable, OnBehalfSessionEndReason.EndedByActor, at, CancellationToken.None);
+        var prefix = "{" + _prefix + "}:";
+        var member = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes(corrupt.SessionId)));
+        await redis.Database.HashSetAsync(prefix + "end:" + member, "record", "not-a-sealed-record");
+        _clock.Advance(_lease);
+
+        (await replica.ClaimDue(2, CancellationToken.None)).Single().Session.ShouldEqual(readable);
+        (await redis.Database.KeyExistsAsync(prefix + "end:" + member)).ShouldBeFalse();
+        (await redis.Database.SortedSetScoreAsync(prefix + "pending", member)).ShouldBeNull();
+        (await replica.Find(corrupt.SessionId, CancellationToken.None)).Reason.ShouldEqual(OnBehalfSessionEndReason.GrantExpired);
     }
 
     static OnBehalfSession Session(DateTimeOffset at) => new(
