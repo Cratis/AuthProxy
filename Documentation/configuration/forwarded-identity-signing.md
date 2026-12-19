@@ -214,7 +214,7 @@ For any existing per-flow `ForwardedIdentity` block:
 
 - Set `Version` to the exact string `v2`.
 - Set `Audience` to a 1–64 character lowercase slug: letters/digits separated by single hyphens, starting with a letter.
-- Set `KeyId` to 1–64 ASCII letters, digits, underscores or hyphens.
+- Set `KeyId` to 1–64 ASCII letters, digits, underscores or hyphens. Across services and tenant selection a v2 `KeyId` can be reused only for the same backend and audience; startup refuses two different backends that share one.
 - Supply `PrivateKeyPkcs8Base64` through the deployment's secret mechanism: strict standard-base64 PKCS#8 DER containing a P-256 private key. PEM, public-only keys, other curves, trailing bytes and whitespace are refused.
 - Set `TenantHeader` to the receiver host's tenancy header if it differs from `x-cratis-tenant-id`. The gateway strips this header and its underscore aliases inbound, then emits only its resolved tenant. Reserved identity, authentication, callback, hop-by-hop, forwarding and content headers are refused as tenancy headers, including underscore aliases. The canonical `x-cratis-tenant-id` remains valid; the legacy `Tenant-ID` alias is reserved.
 - Leave `SecretBase64` empty. V1 shared material and v2 private material must never be mixed. Existing Aspire pairing helpers remain v1-only; do not give a v2 private key to a backend or to a v1 helper.
