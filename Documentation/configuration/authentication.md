@@ -1041,6 +1041,7 @@ see [the DPoP policy and operational requirements](dpop.md).
 | Token lacks a required scope | `403`, `WWW-Authenticate: Bearer error="insufficient_scope", scope="<required scopes>", resource_metadata="…"` |
 | Token does not satisfy the claim requirements that apply on the route | `403` |
 | Token carries no single usable tenant, or the tenant fails verification | `403` |
+| Bearer route resolves a rehearsal, but the target service does not use forwarded identity `v1` | `403`, without forwarding the request |
 | The issuer's metadata or keys have never been retrieved, or the metadata names another issuer | `503` with `Retry-After: 30` |
 | Bearer-route token on any other path — whatever the case of the scheme or the whitespace after it, and in any of several `Authorization` headers | `401`, `WWW-Authenticate: Bearer error="invalid_token"` |
 
@@ -1053,6 +1054,7 @@ redirect; the reason is logged, not returned. A `HEAD` request gets the same sta
 | `400` | `{"error":"invalid_request"}` |
 | `401` | `{"error":"unauthorized"}` |
 | `403` for a missing scope | `{"error":"insufficient_scope"}` |
+| `403` when the service does not support forwarding a rehearsal | `{"error":"rehearsal_unsupported"}` |
 | `403` otherwise | `{"error":"forbidden"}` |
 | `404` (resource metadata on a route that has none) | `{"error":"not_found"}` |
 | `405` | `{"error":"method_not_allowed"}` |

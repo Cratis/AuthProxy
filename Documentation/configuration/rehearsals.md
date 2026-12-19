@@ -50,7 +50,9 @@ because only its `v3` extension covers the rehearsal. AuthProxy refuses to start
 can confirm a selection.
 
 Rehearsal headers are forwarded only to services signed with the HMAC proof. A service that is not signed, or that uses the
-`v2` ES256 proof, could not tell them from a forgery: it receives none, and its requests run in production.
+`v2` ES256 proof, could not tell them from a forgery: it receives none. AuthProxy refuses bearer-route requests with a
+recognized rehearsal for these services rather than forwarding them without the rehearsal. Other requests to these
+services, such as browser sessions, on-behalf sessions and AuthProxy-issued client tokens, run in production.
 
 ### Change the operator lock without a restart
 
@@ -296,8 +298,9 @@ A client that is not a browser never selects a rehearsal and never sends one in 
 
 A bearer route's `Rehearsals` settings name the claim and the scope or role prefix it recognizes; leave either empty to
 recognize none. A token that names two rehearsals, names something that is not a rehearsal name, or names one while the
-operator lock is closed is refused with `403` and `rehearsal_ambiguous`, `rehearsal_invalid` or `rehearsal_disabled`. It
-never quietly runs in production.
+operator lock is closed is refused with `403` and `rehearsal_ambiguous`, `rehearsal_invalid` or `rehearsal_disabled`.
+When a bearer route resolves a rehearsal but the target service does not use forwarded identity `v1`, AuthProxy returns
+`403` with `rehearsal_unsupported` and does not forward the request.
 
 AuthProxy passes personal access tokens to the application unopened and writes no rehearsal for them: the rehearsal a
 personal access token was issued for is the application's to read from the token.
