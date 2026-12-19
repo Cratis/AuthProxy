@@ -29,6 +29,7 @@ public class an_attested_invitation_staging : Specification
     protected IOptionsMonitor<C.Authentication> _authentication;
     protected IHttpClientFactory _httpClientFactory;
     protected IInviteTokenValidator _tokenValidator;
+    protected ITenantResolver _tenantResolver;
     protected StageIssuer _issuer;
     protected RecordingLogger<InviteMiddleware> _logger;
     protected bool _nextCalled;
@@ -106,13 +107,15 @@ public class an_attested_invitation_staging : Specification
         _tokenValidator = new InviteTokenValidator(_configurationMonitor, Substitute.For<IInvitationTokenKeys>());
         _errorPages = Substitute.For<IErrorPageProvider>();
         _errorPages.WriteErrorPageAsync(Arg.Any<HttpContext>(), Arg.Any<string>(), Arg.Any<int>()).Returns(Task.CompletedTask);
+        _tenantResolver = Substitute.For<ITenantResolver>();
+        _tenantResolver.ResolveEach(Arg.Any<HttpContext>()).Returns([]);
 
         var middleware = new InviteMiddleware(
             Next,
             _tokenValidator,
             _configurationMonitor,
             _authentication,
-            Substitute.For<ITenantResolver>(),
+            _tenantResolver,
             _httpClientFactory,
             _errorPages,
             _logger,
@@ -132,6 +135,12 @@ public class an_attested_invitation_staging : Specification
             .AddSingleton(_authenticationService)
             .BuildServiceProvider();
         _context.Items["middleware"] = middleware;
+    }
+
+    protected void ResolveTenant(string tenantId, C.TenantSourceIdentifierResolverType strategy)
+    {
+        _context.Items[TenancyMiddleware.TenantIdItemKey] = tenantId;
+        _tenantResolver.ResolveEach(_context).Returns([new TenantResolutionResult(tenantId, strategy)]);
     }
 
     protected string BodyProperty(string name)

@@ -1008,7 +1008,8 @@ A token is accepted only when all of these hold:
   with `503`, not as invalid.
 - Its `typ` header is an access-token type: the issuer's `TokenTypes`, `at+jwt` or `application/at+jwt` by
   default.
-- Its `aud` names one of the route's audiences.
+- Its `aud` names one of the route's audiences. If the route sets `RequireSingleAudience` to `true`, the
+  token must name exactly one audience; the route can still configure multiple accepted audiences.
 - It has an `exp`, and it is within its lifetime allowing the route's clock skew (30 seconds by default).
 - It carries every scope the route requires, a single `sub`, and a single usable tenant.
 
