@@ -404,6 +404,16 @@ public sealed class BearerTokenValidator(IBearerIssuerMetadata metadata) : IBear
         return IsSingleValueIdentityClaim(target) && values.Length != 1;
     }
 
+    static bool HasAllowedAudienceCount(ResolvedBearerRoute route, TokenValidationResult validation)
+    {
+        if (!route.Route.RequireSingleAudience)
+        {
+            return true;
+        }
+
+        return validation.SecurityToken is JsonWebToken token && token.Audiences.Take(2).Count() == 1;
+    }
+
     async Task<BearerTokenValidation> ValidateSignedToken(string token, ResolvedBearerRoute route, ResolvedBearerIssuer issuer, CancellationToken cancellationToken)
     {
         var keys = await metadata.GetSigningKeys(issuer, cancellationToken);
@@ -431,6 +441,11 @@ public sealed class BearerTokenValidator(IBearerIssuerMetadata metadata) : IBear
             return BearerTokenValidation.Refused(
                 BearerTokenValidationStatus.Invalid,
                 $"The token failed validation ({result.Exception?.GetType().Name ?? "unknown"}).");
+        }
+
+        if (!HasAllowedAudienceCount(route, result))
+        {
+            return BearerTokenValidation.Refused(BearerTokenValidationStatus.Invalid, "The token must name a single audience.");
         }
 
         return ValidateClaims(route, issuer, result.ClaimsIdentity.Claims.ToArray());
