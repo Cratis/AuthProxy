@@ -8,7 +8,10 @@ public class when_checking_a_destination
     [Theory]
     [InlineData("/")]
     [InlineData("/projects/42")]
-    [InlineData("/a?tab=team#x")]
+    [InlineData("/a?tab=team")]
+    [InlineData("/projects?tab=1")]
+    [InlineData("/caf%C3%A9")]
+    [InlineData("/a/b-c_d.e~f")]
     public void should_allow_a_same_site_landing_page(string destination) =>
         InvitationLandingDestination.IsAllowed(destination).ShouldBeTrue();
 
@@ -23,6 +26,16 @@ public class when_checking_a_destination
     [InlineData("/invite/abc")]
     [InlineData("/INVITE/abc")]
     [InlineData("/.cratis/logout")]
+    [InlineData("/%69nvite/x")]
+    [InlineData("/./invite")]
+    [InlineData("/a/../invite")]
+    [InlineData("/%2Ecratis/logout")]
+    [InlineData("/.%63ratis")]
+    [InlineData("/caf\u00e9")]
+    [InlineData("/projects#team")]
+    [InlineData("/a%2Fb")]
+    [InlineData("/a%5Cb")]
+    [InlineData("/a%zz")]
     [InlineData("")]
     public void should_refuse_an_unsafe_or_unsuitable_destination(string destination) =>
         InvitationLandingDestination.IsAllowed(destination).ShouldBeFalse();
