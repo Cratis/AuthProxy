@@ -142,10 +142,12 @@ checked.
 - A request routed to a service the session may not reach is refused with `403`, carrying the response header
   `x-cratis-on-behalf-refused: service-not-permitted`. The session goes on. See
   [Which services a session reaches](#which-services-a-session-reaches).
-- A request to an invitation, registration or account-link path, or one carrying a pending invitation or
-  registration, ends the session with `identity-flow-started` and continues as the **actor**. Those flows act on
-  the signed-in person's own account and must never run as the represented user. The response carries
-  `x-cratis-on-behalf-ended: identity-flow-started`.
+- A request to an invitation or registration path, one carrying a pending invitation or registration, or a
+  confirmed credential link ends the session with `identity-flow-started` and continues as the **actor**. These
+  flows act on the signed-in person's own account, not the represented user's. The response carries
+  `x-cratis-on-behalf-ended: identity-flow-started`. For credential linking, this happens before the provider
+  challenge. If the application does not acknowledge the end, the session still ends, but AuthProxy returns `502`
+  without starting the challenge.
 - A request whose session has just ended is refused with `403`, carrying the response header
   `x-cratis-on-behalf-ended: <reason>`. It is never forwarded as the actor instead. The response also expires the
   identity details cookie and the sealed identity authorization record, so the frontend stops showing the

@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Cratis.AuthProxy.Authentication;
+using Cratis.AuthProxy.OnBehalfSessions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.Extensions.Options;
@@ -186,6 +187,11 @@ public class LinkMiddleware(
             return;
         }
 
+        if (!await EndOnBehalfSession(context))
+        {
+            return;
+        }
+
         var properties = new AuthenticationProperties
         {
             RedirectUri = ResolveReturnUrl(request.ReturnUrl),
@@ -197,6 +203,29 @@ public class LinkMiddleware(
 
         logger.InitiatingLink(request.Provider);
         await context.ChallengeAsync(request.Provider, properties);
+    }
+
+    static async Task<bool> EndOnBehalfSession(HttpContext context)
+    {
+        if (!context.Request.Cookies.ContainsKey(Cookies.OnBehalf))
+        {
+            return true;
+        }
+
+        const OnBehalfSessionEndReason reason = OnBehalfSessionEndReason.IdentityFlowStarted;
+        var status = await context.RequestServices.GetRequiredService<IOnBehalfSessions>().End(context, reason);
+        if (status != OnBehalfEndStatus.NoSession)
+        {
+            context.Response.Headers[Headers.OnBehalfEnded] = reason.ToWireValue();
+        }
+
+        if (status == OnBehalfEndStatus.EndedWithoutNotification)
+        {
+            context.Response.StatusCode = StatusCodes.Status502BadGateway;
+            return false;
+        }
+
+        return true;
     }
 
     string ProviderName(string scheme)
