@@ -43,19 +43,15 @@ public class RehearsalMiddleware(RequestDelegate next, RehearsalEndpoints endpoi
 
     static bool TryCaptureForwardingDecision(HttpContext context, ForwardedRehearsal rehearsal)
     {
-        if (rehearsal.IsEmpty)
+        // No service on the route means an endpoint AuthProxy answers itself (such as /.cratis/me): nothing reaches a
+        // backend, so the rehearsal cannot run in production there. Refusing would break on-behalf sessions instead.
+        if (rehearsal.IsEmpty || ServiceSelection.FromRoute(context) is not { } serviceName)
         {
             return true;
         }
 
-        // A request that resolves no service has nowhere a pinned rehearsal could go; fail closed for it.
-        C.Service? service = null;
-        if (ServiceSelection.FromRoute(context) is { } serviceName)
-        {
-            var config = context.RequestServices.GetRequiredService<IOptionsMonitor<C.AuthProxy>>().CurrentValue;
-            config.Services.TryGetValue(serviceName, out service);
-        }
-
+        var config = context.RequestServices.GetRequiredService<IOptionsMonitor<C.AuthProxy>>().CurrentValue;
+        config.Services.TryGetValue(serviceName, out var service);
         if (!RehearsalHeaders.AreForwardedTo(service) || AnonymousPaths.IsAnonymousRoute(context))
         {
             return rehearsal.Rehearsal is null || !IsMachineOrDelegated(context);

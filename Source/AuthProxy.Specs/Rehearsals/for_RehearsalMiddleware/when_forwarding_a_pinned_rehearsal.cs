@@ -55,13 +55,13 @@ public class when_forwarding_a_pinned_rehearsal
     }
 
     [Fact]
-    public async Task should_refuse_a_pinned_rehearsal_on_a_non_proxy_endpoint_without_sending()
+    public async Task should_let_a_pinned_rehearsal_reach_an_endpoint_answered_by_the_proxy_without_sending()
     {
         using var backend = new RecordingBackend();
         await using var app = await Start(backend, issuedToken: false, reload: false, version: "v1");
         using var response = await Request(app, issuedToken: false, "/local");
 
-        await ShouldBeRefused(response);
+        response.StatusCode.ShouldEqual(HttpStatusCode.OK);
         backend.Requests.ShouldBeEmpty();
     }
 
