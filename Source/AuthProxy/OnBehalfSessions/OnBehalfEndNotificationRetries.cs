@@ -7,6 +7,11 @@ using C = Cratis.AuthProxy.Configuration;
 namespace Cratis.AuthProxy.OnBehalfSessions;
 
 /// <summary>Resends unacknowledged end notifications leased from the ended-session store.</summary>
+/// <param name="config">The AuthProxy configuration.</param>
+/// <param name="ends">The ended-session store.</param>
+/// <param name="notifier">Sends end notifications to the application.</param>
+/// <param name="clock">The time source.</param>
+/// <param name="logger">The logger.</param>
 internal sealed class OnBehalfEndNotificationRetries(
     IOptionsMonitor<C.AuthProxy> config,
     IOnBehalfSessionEnds ends,
@@ -14,6 +19,9 @@ internal sealed class OnBehalfEndNotificationRetries(
     TimeProvider clock,
     ILogger<OnBehalfEndNotificationRetries> logger) : BackgroundService
 {
+    /// <summary>Claims the due ends and resends their notifications.</summary>
+    /// <param name="stoppingToken">Stops the retry.</param>
+    /// <returns>The retry operation.</returns>
     internal async Task RetryDue(CancellationToken stoppingToken)
     {
         if (config.CurrentValue.OnBehalf is null)

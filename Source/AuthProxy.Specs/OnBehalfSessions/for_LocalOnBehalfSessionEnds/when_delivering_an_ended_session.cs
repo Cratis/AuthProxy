@@ -58,7 +58,7 @@ public class when_delivering_an_ended_session : Specification
             await _store.Abandon(_session.SessionId, CancellationToken.None);
         }
 
-        _time.Advance(TimeSpan.FromHours(24).AddMinutes(59));
+        _time.Advance(TimeSpan.FromHours(24) + TimeSpan.FromMinutes(59));
         (await _store.ClaimDue(1, CancellationToken.None)).ShouldBeEmpty();
         (await _store.Find(_session.SessionId, CancellationToken.None)).Status.ShouldEqual(OnBehalfEndLookupStatus.Ended);
         _time.Advance(TimeSpan.FromMinutes(1));

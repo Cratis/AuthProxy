@@ -12,6 +12,13 @@ using C = Cratis.AuthProxy.Configuration;
 namespace Cratis.AuthProxy.OnBehalfSessions;
 
 /// <summary>Records shared ends in Redis and buffers ends recorded during an outage on this replica.</summary>
+/// <param name="config">The AuthProxy configuration.</param>
+/// <param name="clock">The time source.</param>
+/// <param name="protection">Seals pending end records.</param>
+/// <param name="fallback">Buffers ends on this replica while Redis cannot be reached.</param>
+/// <param name="logger">The logger.</param>
+/// <param name="lease">An explicit claim lease, overriding the one derived from configuration.</param>
+/// <param name="monitor">The AuthProxy configuration monitor, used for the notification timeout.</param>
 internal sealed class RedisOnBehalfSessionEnds(
     IOptions<C.AuthProxy> config,
     TimeProvider clock,
@@ -21,7 +28,10 @@ internal sealed class RedisOnBehalfSessionEnds(
     TimeSpan? lease = null,
     IOptionsMonitor<C.AuthProxy>? monitor = null) : IOnBehalfSessionEnds, IDisposable
 {
-    // The ended marker and pending record are independent: flushing an acknowledged fallback end writes only the marker.
+    // Line endings inside the Lua scripts do not matter to Redis.
+#pragma warning disable MA0136 // Raw String contains an implicit end of line character
+
+    /// <summary>Records the ended marker and, when given, the pending record; the two are independent, so flushing an acknowledged fallback end writes only the marker.</summary>
     const string RecordScript = """
         if redis.call('EXISTS', KEYS[1], KEYS[2]) ~= 0 then return 0 end
         if not redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2], 'NX') then return 0 end
@@ -44,13 +54,14 @@ internal sealed class RedisOnBehalfSessionEnds(
         return redis.call('DEL', KEYS[1])
         """;
 
-    // Calculate the same backoff as Local with the authoritative attempt count, in the same atomic update.
+    /// <summary>Calculates the same backoff as the local store with the authoritative attempt count, in the same atomic update.</summary>
     const string RescheduleScript = """
         if redis.call('HEXISTS', KEYS[1], 'record') == 0 then return 0 end
         local attempts = redis.call('HINCRBY', KEYS[1], 'attempts', 1)
         local delay = math.min(tonumber(ARGV[3]) * 2 ^ math.min(attempts - 1, tonumber(ARGV[5])), tonumber(ARGV[4]))
         return redis.call('ZADD', KEYS[2], 'XX', tonumber(ARGV[2]) + delay * tonumber(ARGV[6]), ARGV[1])
         """;
+#pragma warning restore MA0136
 
     readonly SemaphoreSlim _connect = new(1);
     readonly SemaphoreSlim _bufferAccess = new(1);
@@ -143,9 +154,16 @@ internal sealed class RedisOnBehalfSessionEnds(
             }
 
             var jitterFactor = 1 - OnBehalfEndRetryPolicy.Jitter + (2 * OnBehalfEndRetryPolicy.Jitter * Random.Shared.NextDouble());
-            await db.ScriptEvaluateAsync(RescheduleScript, keys,
-                [member, clock.GetUtcNow().ToUnixTimeMilliseconds(), OnBehalfEndRetryPolicy.FirstDelayMilliseconds,
-                    OnBehalfEndRetryPolicy.MaximumDelayMilliseconds, OnBehalfEndRetryPolicy.MaximumExponent, jitterFactor]).WaitAsync(ct);
+            RedisValue[] arguments =
+            [
+                member,
+                clock.GetUtcNow().ToUnixTimeMilliseconds(),
+                OnBehalfEndRetryPolicy.FirstDelayMilliseconds,
+                OnBehalfEndRetryPolicy.MaximumDelayMilliseconds,
+                OnBehalfEndRetryPolicy.MaximumExponent,
+                jitterFactor,
+            ];
+            await db.ScriptEvaluateAsync(RescheduleScript, keys, arguments).WaitAsync(ct);
         }
         catch (Exception exception) when (StoreFailed(exception))
         {
@@ -169,12 +187,12 @@ internal sealed class RedisOnBehalfSessionEnds(
             var db = await Database(ct);
             await Flush(db, ct);
             var now = clock.GetUtcNow();
-            var members = (RedisResult[]?)await db.ScriptEvaluateAsync(ClaimScript, [PendingKey],
-                [now.ToUnixTimeMilliseconds(), max, now.Add(Lease).ToUnixTimeMilliseconds()]).WaitAsync(ct);
+            RedisValue[] arguments = [now.ToUnixTimeMilliseconds(), max, now.Add(Lease).ToUnixTimeMilliseconds()];
+            var members = (RedisResult[]?)await db.ScriptEvaluateAsync(ClaimScript, [PendingKey], arguments).WaitAsync(ct);
             List<OnBehalfPendingEnd> claimed = [];
             foreach (var member in members ?? [])
             {
-                var end = await ReadPending(db, (string)member, ct);
+                var end = await ReadPending(db, (string?)member, ct);
                 if (end is not null)
                 {
                     claimed.Add(end);
@@ -202,6 +220,19 @@ internal sealed class RedisOnBehalfSessionEnds(
     static bool StoreFailed(Exception exception) =>
         exception is RedisException or TimeoutException or ArgumentException or InvalidOperationException or OperationCanceledException
             or InvalidCastException or FormatException or OverflowException or CryptographicException or JsonException;
+
+    static OnBehalfPendingEnd? Parse(string plaintext, RedisValue attempts)
+    {
+        try
+        {
+            var record = JsonSerializer.Deserialize<EndRecord>(plaintext);
+            return record?.Session is null ? null : new(record.Session, record.Reason, record.EndedAt, (int)attempts);
+        }
+        catch (Exception exception) when (exception is JsonException or FormatException or InvalidCastException or OverflowException)
+        {
+            return null;
+        }
+    }
 
     RedisKey MarkerKey(string member) => _prefix + "ended:" + member;
 
@@ -265,13 +296,23 @@ internal sealed class RedisOnBehalfSessionEnds(
 
         var pending = buffered.Pending;
         var record = pending?.End;
-        var pendingTtl = record?.EndedAt.Add(OnBehalfEndRetryPolicy.PendingRetention).ToUnixTimeMilliseconds() - now.ToUnixTimeMilliseconds() ?? 0;
+        var pendingTtl = (record?.EndedAt.Add(OnBehalfEndRetryPolicy.PendingRetention).ToUnixTimeMilliseconds() - now.ToUnixTimeMilliseconds()) ?? 0;
         var sealedRecord = record is not null && pendingTtl > 0
             ? _protector.Protect(JsonSerializer.Serialize(new EndRecord(record.Session, record.Reason, record.EndedAt)))
             : string.Empty;
         var member = Hash(buffered.SessionId);
-        var result = await db.ScriptEvaluateAsync(RecordScript, [MarkerKey(member), RecordKey(member), PendingKey],
-            [(int)buffered.Marker.Reason, markerTtl, sealedRecord, record?.Attempts ?? 0, pendingTtl, pending?.Due.ToUnixTimeMilliseconds() ?? 0, member]).WaitAsync(ct);
+        RedisKey[] keys = [MarkerKey(member), RecordKey(member), PendingKey];
+        RedisValue[] arguments =
+        [
+            (int)buffered.Marker.Reason,
+            markerTtl,
+            sealedRecord,
+            record?.Attempts ?? 0,
+            pendingTtl,
+            pending?.Due.ToUnixTimeMilliseconds() ?? 0,
+            member,
+        ];
+        var result = await db.ScriptEvaluateAsync(RecordScript, keys, arguments).WaitAsync(ct);
         return (int)result == 1;
     }
 
@@ -349,19 +390,6 @@ internal sealed class RedisOnBehalfSessionEnds(
         }
 
         return end;
-    }
-
-    static OnBehalfPendingEnd? Parse(string plaintext, RedisValue attempts)
-    {
-        try
-        {
-            var record = JsonSerializer.Deserialize<EndRecord>(plaintext);
-            return record?.Session is null ? null : new(record.Session, record.Reason, record.EndedAt, (int)attempts);
-        }
-        catch (Exception exception) when (exception is JsonException or FormatException or InvalidCastException or OverflowException)
-        {
-            return null;
-        }
     }
 
     sealed record EndRecord(OnBehalfSession Session, OnBehalfSessionEndReason Reason, DateTimeOffset EndedAt);

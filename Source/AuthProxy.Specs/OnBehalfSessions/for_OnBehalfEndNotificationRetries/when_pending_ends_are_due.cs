@@ -45,7 +45,7 @@ public class when_pending_ends_are_due : Specification
     {
         public RetryScenario()
         {
-            Store.ClaimDue(Arg.Any<int>(), CancellationToken.None).Returns(new[] { End });
+            Store.ClaimDue(Arg.Any<int>(), CancellationToken.None).Returns([End]);
             Retries = new(Configuration.Monitor, Store, Notifier, Time, Log);
         }
 

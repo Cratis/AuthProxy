@@ -7,11 +7,11 @@ namespace Cratis.AuthProxy.OnBehalfSessions;
 public enum OnBehalfEndLookupStatus
 {
     /// <summary>No end is recorded.</summary>
-    NotEnded,
+    NotEnded = 0,
 
     /// <summary>The session ended.</summary>
-    Ended,
+    Ended = 1,
 
     /// <summary>The store could not answer.</summary>
-    Unavailable,
+    Unavailable = 2,
 }

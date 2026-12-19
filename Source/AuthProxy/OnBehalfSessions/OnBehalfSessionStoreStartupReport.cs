@@ -7,6 +7,8 @@ using C = Cratis.AuthProxy.Configuration;
 namespace Cratis.AuthProxy.OnBehalfSessions;
 
 /// <summary>Reports which ended-session store this replica selected at startup.</summary>
+/// <param name="config">The AuthProxy configuration.</param>
+/// <param name="logger">The logger.</param>
 internal sealed class OnBehalfSessionStoreStartupReport(IOptions<C.AuthProxy> config, ILogger<OnBehalfSessionStoreStartupReport> logger) : IHostedService
 {
     /// <inheritdoc/>
