@@ -22,19 +22,22 @@ Only a service that **configures an identity-details endpoint**: it declares a `
 `ResolveIdentityDetails` to `false`. A service with no backend, or with `ResolveIdentityDetails: false`, is
 never called and is unaffected.
 
-For an affected service that states no `IdentityVerification`, the following now return the `403` forbidden
-page instead of forwarding the request:
+For an affected service that states no `IdentityVerification`, the following are now refused instead of
+forwarding the request. When the service could not give a usable answer (unreachable, timeout, a failing status
+other than `403`, or an empty or unreadable body), AuthProxy answers `503` with the `service-unavailable.html`
+page and keeps the session. When the service answered but did not positively admit the caller, it answers `403`
+with the forbidden page.
 
 | `/.cratis/me` on the service… | Before | Now |
 |-------------------------------|--------|-----|
-| is not implemented (`404`) | forwarded | **denied** |
-| cannot be reached (DNS, connection refused, TLS) | forwarded | **denied** |
-| does not answer within the timeout | forwarded | **denied** |
-| answers any other non-`2xx` (`400`, `401`, `500`, `502`, `503`…) | forwarded | **denied** |
-| answers `204`, or `200` with an empty or blank body | forwarded | **denied** |
-| answers a body that is not valid JSON | forwarded | **denied** |
-| answers JSON with no `isAuthorized` verdict | forwarded | **denied** |
-| answers `"isAuthorized": false`, or contradicting verdicts | forwarded | **denied** |
+| is not implemented (`404`) | forwarded | **`503`** |
+| cannot be reached (DNS, connection refused, TLS) | forwarded | **`503`** |
+| does not answer within the timeout | forwarded | **`503`** |
+| answers any other non-`2xx` (`400`, `401`, `500`, `502`, `503`…) | forwarded | **`503`** |
+| answers `204`, or `200` with an empty or blank body | forwarded | **`503`** |
+| answers a body that is not valid JSON | forwarded | **`503`** |
+| answers JSON with no `isAuthorized` verdict | forwarded | **`403`** |
+| answers `"isAuthorized": false`, or contradicting verdicts | forwarded | **`403`** |
 | answers `403` | denied | denied |
 | answers `200` with `"isAuthorized": true` | forwarded | forwarded |
 
