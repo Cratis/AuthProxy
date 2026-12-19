@@ -180,10 +180,7 @@ public class TenancyMiddleware(
     /// </remarks>
     bool AddressesAnotherTenant(HttpContext context, string sessionTenant) =>
         tenantResolver.ResolveEach(context).Any(resolution =>
-            resolution.Strategy is C.TenantSourceIdentifierResolverType.Host
-                or C.TenantSourceIdentifierResolverType.SubHost
-                or C.TenantSourceIdentifierResolverType.Route
-                or C.TenantSourceIdentifierResolverType.Specified
+            resolution.IsAddressedByRequest
             && !string.IsNullOrWhiteSpace(resolution.TenantId)
             && !string.Equals(resolution.TenantId, sessionTenant, StringComparison.OrdinalIgnoreCase));
 }

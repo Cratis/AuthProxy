@@ -7,7 +7,7 @@ namespace Cratis.AuthProxy.Invites.for_InviteMiddleware;
 
 public class when_staging_an_attested_invitation_for_the_resolved_tenant : given.an_attested_invitation_staging
 {
-    void Establish() => _context.Items[TenancyMiddleware.TenantIdItemKey] = TenantId;
+    void Establish() => ResolveTenant(TenantId, C.TenantSourceIdentifierResolverType.Host);
 
     async Task Because() => await ((InviteMiddleware)_context.Items["middleware"]).InvokeAsync(_context);
 
