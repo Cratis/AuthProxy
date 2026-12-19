@@ -152,6 +152,29 @@ public class LinkMiddleware(
         return destination is not null && _framedDestinations.Contains(destination);
     }
 
+    static async Task<bool> EndOnBehalfSession(HttpContext context)
+    {
+        if (!context.Request.Cookies.ContainsKey(Cookies.OnBehalf))
+        {
+            return true;
+        }
+
+        const OnBehalfSessionEndReason reason = OnBehalfSessionEndReason.IdentityFlowStarted;
+        var status = await context.RequestServices.GetRequiredService<IOnBehalfSessions>().End(context, reason);
+        if (status != OnBehalfEndStatus.NoSession)
+        {
+            context.Response.Headers[Headers.OnBehalfEnded] = reason.ToWireValue();
+        }
+
+        if (status == OnBehalfEndStatus.EndedWithoutNotification)
+        {
+            context.Response.StatusCode = StatusCodes.Status502BadGateway;
+            return false;
+        }
+
+        return true;
+    }
+
     int? Reject(HttpContext context, string segment)
     {
         if (segment.Length == 0)
@@ -203,29 +226,6 @@ public class LinkMiddleware(
 
         logger.InitiatingLink(request.Provider);
         await context.ChallengeAsync(request.Provider, properties);
-    }
-
-    static async Task<bool> EndOnBehalfSession(HttpContext context)
-    {
-        if (!context.Request.Cookies.ContainsKey(Cookies.OnBehalf))
-        {
-            return true;
-        }
-
-        const OnBehalfSessionEndReason reason = OnBehalfSessionEndReason.IdentityFlowStarted;
-        var status = await context.RequestServices.GetRequiredService<IOnBehalfSessions>().End(context, reason);
-        if (status != OnBehalfEndStatus.NoSession)
-        {
-            context.Response.Headers[Headers.OnBehalfEnded] = reason.ToWireValue();
-        }
-
-        if (status == OnBehalfEndStatus.EndedWithoutNotification)
-        {
-            context.Response.StatusCode = StatusCodes.Status502BadGateway;
-            return false;
-        }
-
-        return true;
     }
 
     string ProviderName(string scheme)
