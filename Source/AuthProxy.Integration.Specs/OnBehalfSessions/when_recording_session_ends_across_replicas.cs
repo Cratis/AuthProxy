@@ -19,10 +19,11 @@ namespace Cratis.AuthProxy.Integration.Specs.OnBehalfSessions;
 public class when_recording_session_ends_across_replicas(RedisReplayFixture redis) : Specification
 {
     static readonly TimeSpan _lease = TimeSpan.FromSeconds(6);
-    // The specification instance is shared by every scenario in this class, so each scenario starts with its own key prefix.
-    string _prefix = NewPrefix();
     readonly EphemeralDataProtectionProvider _protection = new();
     readonly ManualTime _clock = new(DateTimeOffset.UtcNow);
+
+    // The specification instance is shared by every scenario in this class, so each scenario starts with its own key prefix.
+    string _prefix = NewPrefix();
 
     /// <summary>Only the first replica records the end, and both replicas see why it ended.</summary>
     /// <returns>The scenario operation.</returns>
