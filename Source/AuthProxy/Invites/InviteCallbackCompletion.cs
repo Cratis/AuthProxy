@@ -148,7 +148,14 @@ static class InviteCallbackCompletion
             return InviteCallbackCompletionResult.CompletedWithRedirect;
         }
 
-        // ReturnUrl, or an unavailable Lobby destination, keeps the challenge's own return URL and lets the
+        // A safe landing destination named by the signed token replaces the return URL; it still travels toward the
+        // return URL so the handler's normal post-sign-in redirect resolution applies to it.
+        if (completion.TryResolveLandingDestination(inviteToken, out var landingDestination))
+        {
+            context.ReturnUri = landingDestination;
+        }
+
+        // Otherwise ReturnUrl, or an unavailable Lobby destination, keeps the challenge's own return URL and lets the
         // handler's normal post-sign-in redirect resolution apply.
         return InviteCallbackCompletionResult.CompletedTowardReturnUrl;
     }

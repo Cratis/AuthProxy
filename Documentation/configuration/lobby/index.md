@@ -34,6 +34,20 @@ signing key can write the claim.
 The destination setting changes only the matching row. It does not change validation, staging, exchange, recipient
 binding, attestations, transaction consumption, cookies, or sessions.
 
+### Landing destination
+
+Set `Cratis:AuthProxy:Invite:LandingDestinationClaim` (conventionally `landing_destination`) to let a signed
+invitation name where the invitee lands after a successful completion. It is off while the setting is empty. When the
+token carries a single, safe value, that path **replaces the return URL** in the rows above. It never replaces the
+Lobby: the Lobby rows are unchanged, and the destination applies only where the return URL would have been used,
+including when the Lobby is selected but not configured. A reopened, already completed invitation link also goes to it
+instead of `/`.
+
+The value must be a same-site relative path starting with a single `/`. Absolute URLs, `//` and `/\` authorities,
+backslashes, control characters and spaces are refused, as are paths under `/invite` (which would loop) and
+`/.cratis` (proxy endpoints). An unsafe value is ignored: the flow lands where it does without the claim, and AuthProxy
+logs a warning that never includes the value. The claim is signed by the invitation issuer, like `TenantClaim`.
+
 ## Shared configuration
 
 All lobby-related settings live under `Cratis:AuthProxy:Invite:Lobby`:

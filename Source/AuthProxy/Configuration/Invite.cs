@@ -126,6 +126,14 @@ public class Invite
     public string EmailClaim { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets the claim name in the invite token that carries an optional same-site relative landing path.
+    /// When set and the token holds a safe path, a successfully completed invitation that would continue toward the
+    /// return URL lands there instead. The Lobby always takes precedence. Leave empty to disable the feature.
+    /// The conventional value is <c language="text">landing_destination</c>.
+    /// </summary>
+    public string LandingDestinationClaim { get; set; } = string.Empty;
+
+    /// <summary>
     /// Gets or sets a value indicating whether the account that accepts an invitation must prove ownership of the
     /// invited address. Defaults to <see langword="false"/>.
     /// </summary>
