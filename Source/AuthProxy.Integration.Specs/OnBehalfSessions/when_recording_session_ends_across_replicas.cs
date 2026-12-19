@@ -16,21 +16,19 @@ namespace Cratis.AuthProxy.Integration.Specs.OnBehalfSessions;
 /// <summary>Exercises shared end records, retry leases and outage recovery against Redis.</summary>
 /// <param name="redis">The shared Redis process.</param>
 [Collection(RedisReplayCollection.Name)]
+[PerFactSpecificationLifecycle]
 public class when_recording_session_ends_across_replicas(RedisReplayFixture redis) : Specification
 {
     static readonly TimeSpan _lease = TimeSpan.FromSeconds(6);
     readonly EphemeralDataProtectionProvider _protection = new();
     readonly ManualTime _clock = new(DateTimeOffset.UtcNow);
-
-    // The specification instance is shared by every scenario in this class, so each scenario starts with its own key prefix.
-    string _prefix = NewPrefix();
+    readonly string _prefix = "on-behalf-spec-" + Guid.NewGuid().ToString("N");
 
     /// <summary>Only the first replica records the end, and both replicas see why it ended.</summary>
     /// <returns>The scenario operation.</returns>
     [Fact]
     public async Task should_revoke_the_session_on_both_replicas_and_preserve_the_original_end()
     {
-        _prefix = NewPrefix();
         using var first = Replica();
         using var second = Replica();
         var at = _clock.GetUtcNow();
@@ -56,7 +54,6 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
     [Fact]
     public async Task should_lease_the_sealed_notification_to_another_replica_after_the_claim_expires()
     {
-        _prefix = NewPrefix();
         using var first = Replica();
         using var second = Replica();
         var at = _clock.GetUtcNow();
@@ -84,7 +81,6 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
     [Fact]
     public async Task should_buffer_the_end_during_an_outage_and_share_it_on_recovery()
     {
-        _prefix = NewPrefix();
         var buffer = new LocalOnBehalfSessionEnds(_clock, lease: _lease);
         using var first = Replica(buffer);
         using var second = Replica();
@@ -125,7 +121,6 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
     [Fact]
     public async Task should_discard_a_malformed_record_and_still_deliver_the_other_ends()
     {
-        _prefix = NewPrefix();
         using var replica = Replica();
         var at = _clock.GetUtcNow();
         var corrupt = Session(at) with { SessionId = "corrupt-session" };
@@ -149,7 +144,6 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
     [Fact]
     public async Task should_keep_the_record_while_the_key_ring_is_unavailable()
     {
-        _prefix = NewPrefix();
         var keyRing = new SwitchableProtection(_protection);
         using var replica = Replica(protection: keyRing);
         var at = _clock.GetUtcNow();
@@ -165,8 +159,6 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
 
         (await replica.ClaimDue(1, CancellationToken.None)).Single().Session.ShouldEqual(session);
     }
-
-    static string NewPrefix() => "on-behalf-spec-" + Guid.NewGuid().ToString("N");
 
     static OnBehalfSession Session(DateTimeOffset at) => new(
         "original-session-id", new("provider", "actor", "actor@example.test"), "tenant", "represented-subject", "issue", at, at.AddHours(1));
