@@ -103,6 +103,7 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
         }
 
         _clock.Advance(TimeSpan.FromSeconds(7));
+
         // Testcontainers can remap the host port. Keep the first replica's buffer, but reconnect both
         // stores to the fixture's new endpoint.
         using var recovered = Replica(buffer);
@@ -186,7 +187,9 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
             return this;
         }
 
-        // Sealing keeps working with the cached default key while opening a record needs a key ring refresh that fails.
+        /// <summary>Seals with the cached default key, which keeps working while a key ring refresh fails.</summary>
+        /// <param name="plaintext">The data to seal.</param>
+        /// <returns>The sealed data.</returns>
         public byte[] Protect(byte[] plaintext) => _protector!.Protect(plaintext);
 
         public byte[] Unprotect(byte[] protectedData) => Unavailable
@@ -194,10 +197,12 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
             : _protector!.Unprotect(protectedData);
     }
 
-    sealed class ManualTime(DateTimeOffset now) : TimeProvider
+    sealed class ManualTime(DateTimeOffset start) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        DateTimeOffset _now = start;
 
-        public void Advance(TimeSpan elapsed) => now = now.Add(elapsed);
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan elapsed) => _now = _now.Add(elapsed);
     }
 }
