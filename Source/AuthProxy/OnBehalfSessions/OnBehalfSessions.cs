@@ -299,8 +299,9 @@ public sealed class OnBehalfSessions(
 
         // A session somebody else left behind on this browser is not this actor's to keep or to be blocked by. It
         // ends, and the application hears so, before this actor's own session starts.
-        await EndSession(context, existing, OnBehalfSessionEndReason.ActorChanged);
-        return null;
+        return await EndSession(context, existing, OnBehalfSessionEndReason.ActorChanged) == OnBehalfEndStatus.EndNotConfirmed
+            ? OnBehalfStartStatus.Unavailable
+            : null;
     }
 
     /// <summary>
@@ -355,21 +356,28 @@ public sealed class OnBehalfSessions(
 
     async Task<OnBehalfResolution> Ended(HttpContext context, OnBehalfSession session, OnBehalfSessionEndReason reason)
     {
-        await EndSession(context, session, reason);
-        return new(OnBehalfResolutionStatus.Ended, Reason: reason);
+        return await EndSession(context, session, reason) == OnBehalfEndStatus.EndNotConfirmed
+            ? OnBehalfResolution.Unavailable
+            : new(OnBehalfResolutionStatus.Ended, Reason: reason);
     }
 
     async Task<OnBehalfEndStatus> EndSession(HttpContext context, OnBehalfSession session, OnBehalfSessionEndReason reason)
     {
-        OnBehalfSessionCookie.Delete(context);
-        ExpireIdentityState(context);
         ledger.Forget(session.SessionId);
 
         // Only the call that ends the session notifies, so concurrent requests discovering the same revoked grant tell
         // the application once. The notification outlives the request that triggered it: an actor closing the tab is
         // not a reason for the application never to hear the session ended.
         var endedAt = ledger.Now;
-        if (!await ends.TryRecordEnd(session, reason, endedAt, CancellationToken.None))
+        var recorded = await ends.RecordEnd(session, reason, endedAt, CancellationToken.None);
+        if (recorded == OnBehalfEndRecordStatus.NotConfirmed)
+        {
+            return OnBehalfEndStatus.EndNotConfirmed;
+        }
+
+        OnBehalfSessionCookie.Delete(context);
+        ExpireIdentityState(context);
+        if (recorded == OnBehalfEndRecordStatus.AlreadyEnded)
         {
             return OnBehalfEndStatus.Ended;
         }

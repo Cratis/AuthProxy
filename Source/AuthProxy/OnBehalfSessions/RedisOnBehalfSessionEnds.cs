@@ -11,11 +11,10 @@ using C = Cratis.AuthProxy.Configuration;
 
 namespace Cratis.AuthProxy.OnBehalfSessions;
 
-/// <summary>Records shared ends in Redis and buffers ends recorded during an outage on this replica.</summary>
+/// <summary>Records shared ends and leases their pending notifications in Redis.</summary>
 /// <param name="config">The AuthProxy configuration.</param>
 /// <param name="clock">The time source.</param>
 /// <param name="protection">Seals pending end records.</param>
-/// <param name="fallback">Buffers ends on this replica while Redis cannot be reached.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="lease">An explicit claim lease, overriding the one derived from configuration.</param>
 /// <param name="monitor">The AuthProxy configuration monitor, used for the notification timeout.</param>
@@ -23,7 +22,6 @@ internal sealed class RedisOnBehalfSessionEnds(
     IOptions<C.AuthProxy> config,
     TimeProvider clock,
     IDataProtectionProvider protection,
-    LocalOnBehalfSessionEnds fallback,
     ILogger<RedisOnBehalfSessionEnds> logger,
     TimeSpan? lease = null,
     IOptionsMonitor<C.AuthProxy>? monitor = null) : IOnBehalfSessionEnds, IDisposable
@@ -31,15 +29,12 @@ internal sealed class RedisOnBehalfSessionEnds(
     // Line endings inside the Lua scripts do not matter to Redis.
 #pragma warning disable MA0136 // Raw String contains an implicit end of line character
 
-    /// <summary>Records the ended marker and, when given, the pending record; the two are independent, so flushing an acknowledged fallback end writes only the marker.</summary>
     const string RecordScript = """
         if redis.call('EXISTS', KEYS[1], KEYS[2]) ~= 0 then return 0 end
-        if not redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2], 'NX') then return 0 end
-        if ARGV[3] ~= '' then
-            redis.call('HSET', KEYS[2], 'record', ARGV[3], 'attempts', ARGV[4])
-            redis.call('PEXPIRE', KEYS[2], ARGV[5])
-            redis.call('ZADD', KEYS[3], ARGV[6], ARGV[7])
-        end
+        redis.call('HSET', KEYS[2], 'record', ARGV[3], 'attempts', 0)
+        redis.call('PEXPIRE', KEYS[2], ARGV[4])
+        redis.call('ZADD', KEYS[3], ARGV[5], ARGV[6])
+        redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
         return 1
         """;
 
@@ -64,7 +59,6 @@ internal sealed class RedisOnBehalfSessionEnds(
 #pragma warning restore MA0136
 
     readonly SemaphoreSlim _connect = new(1);
-    readonly SemaphoreSlim _bufferAccess = new(1);
     readonly IDataProtector _protector = protection.CreateProtector("Cratis.AuthProxy.OnBehalfSessionEnd.v1");
     readonly string _prefix = "{" + config.Value.OnBehalf?.Redis?.KeyPrefix + "}:";
     ConnectionMultiplexer? _connection;
@@ -74,33 +68,27 @@ internal sealed class RedisOnBehalfSessionEnds(
     TimeSpan Lease => lease ?? (((monitor?.CurrentValue ?? config.Value).OnBehalf?.Timeout ?? C.OnBehalf.DefaultTimeout) + OnBehalfEndRetryPolicy.LeaseMargin);
 
     /// <inheritdoc/>
-    public async Task<bool> TryRecordEnd(OnBehalfSession session, OnBehalfSessionEndReason reason, DateTimeOffset endedAt, CancellationToken ct)
+    public async Task<bool> TryRecordEnd(OnBehalfSession session, OnBehalfSessionEndReason reason, DateTimeOffset endedAt, CancellationToken ct) =>
+        await RecordEnd(session, reason, endedAt, ct) == OnBehalfEndRecordStatus.Recorded;
+
+    /// <inheritdoc/>
+    public async Task<OnBehalfEndRecordStatus> RecordEnd(OnBehalfSession session, OnBehalfSessionEndReason reason, DateTimeOffset endedAt, CancellationToken ct)
     {
-        await _bufferAccess.WaitAsync(ct);
         try
         {
-            if ((await fallback.Find(session.SessionId, ct)).Status == OnBehalfEndLookupStatus.Ended)
-            {
-                return false;
-            }
-
-            return await RecordOrBuffer(session, reason, endedAt, ct);
+            var db = await Database(ct);
+            return await Record(db, session, reason, endedAt, ct);
         }
-        finally
+        catch (Exception exception) when (StoreFailed(exception))
         {
-            _bufferAccess.Release();
+            logger.SessionEndStoreCouldNotBeReachedDuringEnd();
+            return OnBehalfEndRecordStatus.NotConfirmed;
         }
     }
 
     /// <inheritdoc/>
     public async Task<OnBehalfEndLookup> Find(string sessionId, CancellationToken ct)
     {
-        var buffered = await fallback.Find(sessionId, ct);
-        if (buffered.Status == OnBehalfEndLookupStatus.Ended)
-        {
-            return buffered;
-        }
-
         try
         {
             var db = await Database(ct);
@@ -137,11 +125,6 @@ internal sealed class RedisOnBehalfSessionEnds(
     /// <inheritdoc/>
     public async Task Completed(string sessionId, bool acknowledged, CancellationToken ct)
     {
-        if (await CompleteBuffered(sessionId, acknowledged, ct))
-        {
-            return;
-        }
-
         try
         {
             var db = await Database(ct);
@@ -185,7 +168,6 @@ internal sealed class RedisOnBehalfSessionEnds(
         try
         {
             var db = await Database(ct);
-            await Flush(db, ct);
             var now = clock.GetUtcNow();
             RedisValue[] arguments = [now.ToUnixTimeMilliseconds(), max, now.Add(Lease).ToUnixTimeMilliseconds()];
             var members = (RedisResult[]?)await db.ScriptEvaluateAsync(ClaimScript, [PendingKey], arguments).WaitAsync(ct);
@@ -203,7 +185,7 @@ internal sealed class RedisOnBehalfSessionEnds(
         }
         catch (Exception exception) when (StoreFailed(exception))
         {
-            return await fallback.ClaimDue(max, ct);
+            return [];
         }
     }
 
@@ -212,7 +194,6 @@ internal sealed class RedisOnBehalfSessionEnds(
     {
         _connection?.Dispose();
         _connect.Dispose();
-        _bufferAccess.Dispose();
     }
 
     static string Hash(string sessionId) => WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes(sessionId)));
@@ -263,93 +244,22 @@ internal sealed class RedisOnBehalfSessionEnds(
         }
     }
 
-    async Task<bool> RecordOrBuffer(OnBehalfSession session, OnBehalfSessionEndReason reason, DateTimeOffset endedAt, CancellationToken ct)
-    {
-        try
-        {
-            var marker = new LocalOnBehalfSessionEnds.Marker(reason, OnBehalfEndRetryPolicy.MarkerUntil(session, endedAt));
-            var pending = new LocalOnBehalfSessionEnds.Scheduled(new(session, reason, endedAt, 0), clock.GetUtcNow().Add(Lease));
-            var db = await Database(ct);
-            return await Record(db, new(session.SessionId, marker, pending), ct);
-        }
-        catch (Exception exception) when (StoreFailed(exception))
-        {
-            logger.SessionEndStoreCouldNotBeReachedDuringEnd();
-            var recorded = await fallback.TryRecordEnd(session, reason, endedAt, ct);
-            if (recorded)
-            {
-                logger.SessionEndRecordedOnThisReplica(session.SessionId);
-            }
-
-            return recorded;
-        }
-    }
-
-    async Task<bool> Record(IDatabase db, LocalOnBehalfSessionEnds.BufferedEnd buffered, CancellationToken ct)
+    async Task<OnBehalfEndRecordStatus> Record(IDatabase db, OnBehalfSession session, OnBehalfSessionEndReason reason, DateTimeOffset endedAt, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var markerTtl = buffered.Marker.Until.ToUnixTimeMilliseconds() - now.ToUnixTimeMilliseconds();
-        if (markerTtl <= 0)
+        var markerTtl = (OnBehalfEndRetryPolicy.MarkerUntil(session, endedAt) - now).TotalMilliseconds;
+        var pendingTtl = (endedAt.Add(OnBehalfEndRetryPolicy.PendingRetention) - now).TotalMilliseconds;
+        if (markerTtl < 1 || pendingTtl < 1)
         {
-            return false;
+            return OnBehalfEndRecordStatus.NotConfirmed;
         }
 
-        var pending = buffered.Pending;
-        var record = pending?.End;
-        var pendingTtl = (record?.EndedAt.Add(OnBehalfEndRetryPolicy.PendingRetention).ToUnixTimeMilliseconds() - now.ToUnixTimeMilliseconds()) ?? 0;
-        var sealedRecord = record is not null && pendingTtl > 0
-            ? _protector.Protect(JsonSerializer.Serialize(new EndRecord(record.Session, record.Reason, record.EndedAt)))
-            : string.Empty;
-        var member = Hash(buffered.SessionId);
+        var sealedRecord = _protector.Protect(JsonSerializer.Serialize(new EndRecord(session, reason, endedAt)));
+        var member = Hash(session.SessionId);
         RedisKey[] keys = [MarkerKey(member), RecordKey(member), PendingKey];
-        RedisValue[] arguments =
-        [
-            (int)buffered.Marker.Reason,
-            markerTtl,
-            sealedRecord,
-            record?.Attempts ?? 0,
-            pendingTtl,
-            pending?.Due.ToUnixTimeMilliseconds() ?? 0,
-            member,
-        ];
-        var result = await db.ScriptEvaluateAsync(RecordScript, keys, arguments).WaitAsync(ct);
-        return (int)result == 1;
-    }
-
-    async Task Flush(IDatabase db, CancellationToken ct)
-    {
-        await _bufferAccess.WaitAsync(ct);
-        try
-        {
-            foreach (var buffered in fallback.Snapshot())
-            {
-                await Record(db, buffered, ct);
-                fallback.RemoveBuffered(buffered.SessionId);
-            }
-        }
-        finally
-        {
-            _bufferAccess.Release();
-        }
-    }
-
-    async Task<bool> CompleteBuffered(string sessionId, bool acknowledged, CancellationToken ct)
-    {
-        await _bufferAccess.WaitAsync(ct);
-        try
-        {
-            if ((await fallback.Find(sessionId, ct)).Status != OnBehalfEndLookupStatus.Ended)
-            {
-                return false;
-            }
-
-            await fallback.Completed(sessionId, acknowledged, ct);
-            return true;
-        }
-        finally
-        {
-            _bufferAccess.Release();
-        }
+        RedisValue[] arguments = [(int)reason, (long)markerTtl, sealedRecord, (long)pendingTtl, now.Add(Lease).ToUnixTimeMilliseconds(), member];
+        var result = (int)await db.ScriptEvaluateAsync(RecordScript, keys, arguments).WaitAsync(ct);
+        return result == 1 ? OnBehalfEndRecordStatus.Recorded : OnBehalfEndRecordStatus.AlreadyEnded;
     }
 
     async Task<OnBehalfPendingEnd?> ReadPending(IDatabase db, string? member, CancellationToken ct)

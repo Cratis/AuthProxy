@@ -26,9 +26,6 @@ internal static partial class OnBehalfSessionsLogging
     [LoggerMessage(LogLevel.Error, "On-behalf session {SessionId} end notification was abandoned after 24 hours without acknowledgement")]
     internal static partial void SessionEndNotificationAbandoned(this ILogger logger, string sessionId);
 
-    [LoggerMessage(LogLevel.Warning, "On-behalf session {SessionId} end was recorded on this replica only")]
-    internal static partial void SessionEndRecordedOnThisReplica(this ILogger logger, string sessionId);
-
     [LoggerMessage(LogLevel.Debug, "The on-behalf session end store could not be reached during session resolution")]
     internal static partial void SessionEndStoreCouldNotBeReached(this ILogger logger);
 

@@ -91,28 +91,6 @@ internal sealed class LocalOnBehalfSessionEnds(TimeProvider clock, IOptionsMonit
         }
     }
 
-    /// <summary>Lists the ends recorded on this replica, with their pending notifications.</summary>
-    /// <returns>The buffered ends.</returns>
-    internal BufferedEnd[] Snapshot()
-    {
-        lock (_gate)
-        {
-            Purge(clock.GetUtcNow());
-            return _ended.Select(pair => new BufferedEnd(pair.Key, pair.Value, _pending.GetValueOrDefault(pair.Key))).ToArray();
-        }
-    }
-
-    /// <summary>Forgets an end after it was shared.</summary>
-    /// <param name="sessionId">The ended session.</param>
-    internal void RemoveBuffered(string sessionId)
-    {
-        lock (_gate)
-        {
-            _ended.Remove(sessionId);
-            _pending.Remove(sessionId);
-        }
-    }
-
     void Purge(DateTimeOffset now)
     {
         foreach (var sessionId in _ended.Where(pair => pair.Value.Until <= now).Select(pair => pair.Key).ToArray())
@@ -129,16 +107,10 @@ internal sealed class LocalOnBehalfSessionEnds(TimeProvider clock, IOptionsMonit
     /// <summary>Why a session ended and until when it is refused.</summary>
     /// <param name="Reason">Why the session ended.</param>
     /// <param name="Until">When the marker expires.</param>
-    internal sealed record Marker(OnBehalfSessionEndReason Reason, DateTimeOffset Until);
+    sealed record Marker(OnBehalfSessionEndReason Reason, DateTimeOffset Until);
 
     /// <summary>A pending notification and when it is next due.</summary>
     /// <param name="End">The pending end.</param>
     /// <param name="Due">When the next attempt is due.</param>
-    internal sealed record Scheduled(OnBehalfPendingEnd End, DateTimeOffset Due);
-
-    /// <summary>An end recorded on this replica.</summary>
-    /// <param name="SessionId">The ended session.</param>
-    /// <param name="Marker">The ended marker.</param>
-    /// <param name="Pending">The pending notification, if any.</param>
-    internal sealed record BufferedEnd(string SessionId, Marker Marker, Scheduled? Pending);
+    sealed record Scheduled(OnBehalfPendingEnd End, DateTimeOffset Due);
 }

@@ -161,6 +161,12 @@ public class LinkMiddleware(
 
         const OnBehalfSessionEndReason reason = OnBehalfSessionEndReason.IdentityFlowStarted;
         var status = await context.RequestServices.GetRequiredService<IOnBehalfSessions>().End(context, reason);
+        if (status == OnBehalfEndStatus.EndNotConfirmed)
+        {
+            context.Response.StatusCode = StatusCodes.Status502BadGateway;
+            return false;
+        }
+
         if (status != OnBehalfEndStatus.NoSession)
         {
             context.Response.Headers[Headers.OnBehalfEnded] = reason.ToWireValue();

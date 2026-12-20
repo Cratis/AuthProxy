@@ -104,6 +104,8 @@ Ends the session the request carries, notifies the application and removes the c
 cookie and the sealed identity authorization record. It answers `204 No Content`, including when there was no
 session. When the application did not acknowledge the end notification the session has still ended, and the
 answer is `502` with `ended-not-acknowledged`. AuthProxy keeps retrying the notification in the background.
+If Redis cannot confirm the end, the answer is `503` with `unavailable` and AuthProxy retains the session cookie
+so the caller can retry.
 
 Ending a session has no body to prove where the request came from, so it requires one of
 `Sec-Fetch-Site: same-origin`, an `Origin` equal to AuthProxy's own, or `Content-Type: application/json`. A
@@ -508,10 +510,13 @@ Supply the connection string as a secret, for example as `Cratis__AuthProxy__OnB
 | Operation when Redis is unavailable | Result |
 |---|---|
 | Start a session | `503 unavailable`; AuthProxy does not check the grant, notify the application, or issue a cookie. |
-| Resolve a session for its actor | `503`; AuthProxy retains the cookie and does not use a cached grant. If this replica already knows the session ended, it still refuses it as ended. |
-| Resolve a session without its actor | AuthProxy ends the session and continues without it. |
-| End a session | AuthProxy clears the cookie and identity state, logs a warning, records the end in memory on this replica, and sends the inline notification as usual. |
-| Retry end notifications | AuthProxy retries from the local buffer and moves buffered ends to Redis when it returns. Ends still buffered when this replica restarts are lost. |
+| Resolve a session for its actor | `503`; AuthProxy retains the cookie and does not use a cached grant. |
+| Resolve a session without its actor | AuthProxy never uses the on-behalf identity. |
+| End a session | `503 unavailable`; AuthProxy does not report an end, notify the application, clear the cookie, or buffer the write locally. Retry the end when Redis is reachable. |
+| Retry end notifications | Already-committed notifications resume when Redis is reachable. |
+
+During a partial Redis outage, a replica that cannot reach Redis refuses on-behalf requests and cannot confirm an end.
+Replicas that can reach Redis may still honor the session while its grant remains live, until an end is successfully committed to Redis.
 
 ---
 

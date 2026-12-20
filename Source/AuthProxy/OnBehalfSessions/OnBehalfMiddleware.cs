@@ -55,7 +55,13 @@ public class OnBehalfMiddleware(
             // session ends and the flow goes on as the actor.
             if (context.Request.Cookies.ContainsKey(Cookies.OnBehalf))
             {
-                await sessions.End(context, OnBehalfSessionEndReason.IdentityFlowStarted);
+                var status = await sessions.End(context, OnBehalfSessionEndReason.IdentityFlowStarted);
+                if (status == OnBehalfEndStatus.EndNotConfirmed)
+                {
+                    context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                    return;
+                }
+
                 context.Response.Headers[Headers.OnBehalfEnded] = OnBehalfSessionEndReason.IdentityFlowStarted.ToWireValue();
             }
 

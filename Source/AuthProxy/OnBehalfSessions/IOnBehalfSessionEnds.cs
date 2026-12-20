@@ -14,6 +14,15 @@ public interface IOnBehalfSessionEnds
     /// <returns>Whether this call recorded the first end.</returns>
     Task<bool> TryRecordEnd(OnBehalfSession session, OnBehalfSessionEndReason reason, DateTimeOffset endedAt, CancellationToken ct);
 
+    /// <summary>Records the end, distinguishing an already-ended session from an unconfirmed write.</summary>
+    /// <param name="session">The session to end.</param>
+    /// <param name="reason">Why it ended.</param>
+    /// <param name="endedAt">When it ended.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    /// <returns>The recording outcome.</returns>
+    async Task<OnBehalfEndRecordStatus> RecordEnd(OnBehalfSession session, OnBehalfSessionEndReason reason, DateTimeOffset endedAt, CancellationToken ct) =>
+        await TryRecordEnd(session, reason, endedAt, ct) ? OnBehalfEndRecordStatus.Recorded : OnBehalfEndRecordStatus.AlreadyEnded;
+
     /// <summary>Looks up whether the session already ended.</summary>
     /// <param name="sessionId">The session identifier.</param>
     /// <param name="ct">Cancels the operation.</param>

@@ -76,44 +76,42 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
         new OnBehalfSessionProtector(_protection).TryUnprotect(stored, out _).ShouldBeFalse();
     }
 
-    /// <summary>During an outage the other replica fails closed, and recovery shares the buffered end.</summary>
+    /// <summary>Only a confirmed shared end is authoritative, even when one replica loses its Redis connection.</summary>
     /// <returns>The scenario operation.</returns>
     [Fact]
-    public async Task should_buffer_the_end_during_an_outage_and_share_it_on_recovery()
+    public async Task should_require_a_shared_commit_during_a_partial_outage()
     {
-        var buffer = new LocalOnBehalfSessionEnds(_clock, lease: _lease);
-        using var first = Replica(buffer);
+        var user = _prefix;
+        await redis.Database.ExecuteAsync("ACL", "SETUSER", user, "on", "nopass", "~{" + _prefix + "}:*", "+@all");
+        var firstEndpoint = ConfigurationOptions.Parse(redis.Endpoint);
+        firstEndpoint.User = user;
+        using var first = Replica(endpoint: firstEndpoint.ToString());
         using var second = Replica();
         var at = _clock.GetUtcNow();
         var session = Session(at);
-        var acknowledged = session with { SessionId = "acknowledged-session" };
         var stop = CancellationToken.None;
-        await redis.Stop();
+        (await first.Find(session.SessionId, stop)).Status.ShouldEqual(OnBehalfEndLookupStatus.NotEnded);
+        await redis.Database.ExecuteAsync("ACL", "SETUSER", user, "off");
+        await redis.Database.ExecuteAsync("CLIENT", "KILL", "USER", user);
         try
         {
-            (await first.TryRecordEnd(session, OnBehalfSessionEndReason.EndedByActor, at, stop)).ShouldBeTrue();
-            await first.Completed(session.SessionId, false, stop);
-            (await first.Find(session.SessionId, stop)).Status.ShouldEqual(OnBehalfEndLookupStatus.Ended);
-            (await second.Find(session.SessionId, stop)).Status.ShouldEqual(OnBehalfEndLookupStatus.Unavailable);
-            await first.TryRecordEnd(acknowledged, OnBehalfSessionEndReason.GrantExpired, at, stop);
-            await first.Completed(acknowledged.SessionId, true, stop);
+            (await first.RecordEnd(session, OnBehalfSessionEndReason.EndedByActor, at, stop)).ShouldEqual(OnBehalfEndRecordStatus.NotConfirmed);
+            (await first.Find(session.SessionId, stop)).Status.ShouldEqual(OnBehalfEndLookupStatus.Unavailable);
+            // The connected replica may still admit the session: the failed request did not record an end.
+            (await second.Find(session.SessionId, stop)).Status.ShouldEqual(OnBehalfEndLookupStatus.NotEnded);
+
+            (await second.RecordEnd(session, OnBehalfSessionEndReason.EndedByActor, at, stop)).ShouldEqual(OnBehalfEndRecordStatus.Recorded);
+            (await second.Find(session.SessionId, stop)).Status.ShouldEqual(OnBehalfEndLookupStatus.Ended);
+            (await first.Find(session.SessionId, stop)).Status.ShouldEqual(OnBehalfEndLookupStatus.Unavailable);
         }
         finally
         {
-            await redis.Start();
+            await redis.Database.ExecuteAsync("ACL", "DELUSER", user);
         }
 
-        _clock.Advance(TimeSpan.FromSeconds(7));
-
-        // Testcontainers can remap the host port. Keep the first replica's buffer, but reconnect both
-        // stores to the fixture's new endpoint.
-        using var recovered = Replica(buffer);
-        using var observer = Replica();
-        var pending = (await recovered.ClaimDue(2, stop)).Single();
-        pending.Session.ShouldEqual(session);
-        pending.Attempts.ShouldEqual(1);
-        (await observer.Find(session.SessionId, stop)).Reason.ShouldEqual(OnBehalfSessionEndReason.EndedByActor);
-        (await observer.Find(acknowledged.SessionId, stop)).Reason.ShouldEqual(OnBehalfSessionEndReason.GrantExpired);
+        // A restarted replica sees the shared end on its first lookup, without an explicit flush.
+        using var recovered = Replica();
+        (await recovered.Find(session.SessionId, stop)).Status.ShouldEqual(OnBehalfEndLookupStatus.Ended);
     }
 
     /// <summary>A malformed pending record is discarded without blocking the other due ends, and its session stays ended.</summary>
@@ -163,17 +161,17 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
     static OnBehalfSession Session(DateTimeOffset at) => new(
         "original-session-id", new("provider", "actor", "actor@example.test"), "tenant", "represented-subject", "issue", at, at.AddHours(1));
 
-    RedisOnBehalfSessionEnds Replica(LocalOnBehalfSessionEnds? buffer = null, IDataProtectionProvider? protection = null)
+    RedisOnBehalfSessionEnds Replica(IDataProtectionProvider? protection = null, string? endpoint = null)
     {
         var options = Options.Create(new C.AuthProxy
         {
             OnBehalf = new()
             {
                 SessionStore = C.OnBehalfSessionStore.Redis,
-                Redis = new() { ConnectionString = redis.Endpoint, KeyPrefix = _prefix },
+                Redis = new() { ConnectionString = endpoint ?? redis.Endpoint, KeyPrefix = _prefix },
             },
         });
-        return new(options, _clock, protection ?? _protection, buffer ?? new(_clock, lease: _lease), NullLogger<RedisOnBehalfSessionEnds>.Instance, _lease);
+        return new(options, _clock, protection ?? _protection, NullLogger<RedisOnBehalfSessionEnds>.Instance, _lease);
     }
 
     sealed class SwitchableProtection(IDataProtectionProvider inner) : IDataProtectionProvider, IDataProtector
