@@ -26,6 +26,8 @@ public sealed class LinkRoundTripHost
     public const string LinkPath = $"{WellKnownPaths.Link}/{Sessions.ActorProvider}";
     public const string LinkedSubject = "new-provider-account";
 
+    public bool AcknowledgeEnd { get; init; } = true;
+
     public OnBehalfSessionEndReason? EndReason { get; private set; }
 
     public OnBehalfSessionEndReason? EndReasonAtChallenge { get; private set; }
@@ -98,7 +100,7 @@ public sealed class LinkRoundTripHost
             .Returns(call =>
             {
                 EndReason = call.Arg<OnBehalfSessionEndReason>();
-                return true;
+                return AcknowledgeEnd;
             });
         services.AddSingleton(notifier);
 

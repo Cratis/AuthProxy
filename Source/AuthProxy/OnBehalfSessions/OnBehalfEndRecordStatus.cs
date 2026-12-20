@@ -14,4 +14,7 @@ public enum OnBehalfEndRecordStatus
 
     /// <summary>The store did not confirm the end.</summary>
     NotConfirmed = 2,
+
+    /// <summary>The session had already ended but its notification was not acknowledged.</summary>
+    AlreadyEndedWithoutNotification = 3,
 }

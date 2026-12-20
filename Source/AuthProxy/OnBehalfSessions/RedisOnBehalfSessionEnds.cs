@@ -29,12 +29,18 @@ internal sealed class RedisOnBehalfSessionEnds(
     // Line endings inside the Lua scripts do not matter to Redis.
 #pragma warning disable MA0136 // Raw String contains an implicit end of line character
 
+    // Negative markers encode -(reason + 1) until the application acknowledges the notification.
+    // A positive marker with a pending payload may have been written by v3.2.0 before acknowledgements were tracked.
     const string RecordScript = """
-        if redis.call('EXISTS', KEYS[1], KEYS[2]) ~= 0 then return 0 end
+        local marker = redis.call('GET', KEYS[1])
+        if marker then
+            if tonumber(marker) < 0 or redis.call('EXISTS', KEYS[2]) == 1 then return 3 end
+            return 0
+        end
+        redis.call('SET', KEYS[1], -(tonumber(ARGV[1]) + 1), 'PX', ARGV[2])
         redis.call('HSET', KEYS[2], 'record', ARGV[3], 'attempts', 0)
         redis.call('PEXPIRE', KEYS[2], ARGV[4])
         redis.call('ZADD', KEYS[3], ARGV[5], ARGV[6])
-        redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
         return 1
         """;
 
@@ -45,6 +51,11 @@ internal sealed class RedisOnBehalfSessionEnds(
         """;
 
     const string RemoveScript = """
+        if ARGV[2] == '1' then
+            local marker = tonumber(redis.call('GET', KEYS[3]))
+            local ttl = redis.call('PTTL', KEYS[3])
+            if marker and marker < 0 and ttl > 0 then redis.call('SET', KEYS[3], -marker - 1, 'PX', ttl) end
+        end
         redis.call('ZREM', KEYS[2], ARGV[1])
         return redis.call('DEL', KEYS[1])
         """;
@@ -98,7 +109,8 @@ internal sealed class RedisOnBehalfSessionEnds(
                 return default;
             }
 
-            var parsed = (OnBehalfSessionEndReason)(int)reason;
+            var marker = (int)reason;
+            var parsed = (OnBehalfSessionEndReason)(marker < 0 ? -(marker + 1) : marker);
             return Enum.IsDefined(parsed) ? new(OnBehalfEndLookupStatus.Ended, parsed) : new(OnBehalfEndLookupStatus.Unavailable);
         }
         catch (Exception exception) when (StoreFailed(exception))
@@ -129,13 +141,13 @@ internal sealed class RedisOnBehalfSessionEnds(
         {
             var db = await Database(ct);
             var member = Hash(sessionId);
-            RedisKey[] keys = [RecordKey(member), PendingKey];
             if (acknowledged)
             {
-                await db.ScriptEvaluateAsync(RemoveScript, keys, [member]).WaitAsync(ct);
+                await RemovePending(db, member, acknowledged, ct);
                 return;
             }
 
+            RedisKey[] keys = [RecordKey(member), PendingKey];
             var jitterFactor = 1 - OnBehalfEndRetryPolicy.Jitter + (2 * OnBehalfEndRetryPolicy.Jitter * Random.Shared.NextDouble());
             RedisValue[] arguments =
             [
@@ -155,7 +167,17 @@ internal sealed class RedisOnBehalfSessionEnds(
     }
 
     /// <inheritdoc/>
-    public Task Abandon(string sessionId, CancellationToken ct) => Completed(sessionId, true, ct);
+    public async Task Abandon(string sessionId, CancellationToken ct)
+    {
+        try
+        {
+            await RemovePending(await Database(ct), Hash(sessionId), false, ct);
+        }
+        catch (Exception exception) when (StoreFailed(exception))
+        {
+            // A later claim or retention expiry will remove the payload.
+        }
+    }
 
     /// <inheritdoc/>
     public async Task<IReadOnlyList<OnBehalfPendingEnd>> ClaimDue(int max, CancellationToken ct)
@@ -259,8 +281,11 @@ internal sealed class RedisOnBehalfSessionEnds(
         RedisKey[] keys = [MarkerKey(member), RecordKey(member), PendingKey];
         RedisValue[] arguments = [(int)reason, (long)markerTtl, sealedRecord, (long)pendingTtl, now.Add(Lease).ToUnixTimeMilliseconds(), member];
         var result = (int)await db.ScriptEvaluateAsync(RecordScript, keys, arguments).WaitAsync(ct);
-        return result == 1 ? OnBehalfEndRecordStatus.Recorded : OnBehalfEndRecordStatus.AlreadyEnded;
+        return (OnBehalfEndRecordStatus)result;
     }
+
+    Task<RedisResult> RemovePending(IDatabase db, string member, bool acknowledged, CancellationToken ct) =>
+        db.ScriptEvaluateAsync(RemoveScript, [RecordKey(member), PendingKey, MarkerKey(member)], [member, acknowledged ? 1 : 0]).WaitAsync(ct);
 
     async Task<OnBehalfPendingEnd?> ReadPending(IDatabase db, string? member, CancellationToken ct)
     {
@@ -295,7 +320,7 @@ internal sealed class RedisOnBehalfSessionEnds(
         {
             // The payload opened but is malformed, so it can never be delivered. Discard only this record so the other
             // due ends are still delivered; the ended marker stays and keeps refusing the session.
-            await db.ScriptEvaluateAsync(RemoveScript, [RecordKey(member), PendingKey], [member]).WaitAsync(ct);
+            await RemovePending(db, member, false, ct);
             logger.SessionEndRecordDiscardedAsUnreadable(member);
         }
 

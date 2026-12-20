@@ -19,20 +19,24 @@ internal sealed class LocalOnBehalfSessionEnds(TimeProvider clock, IOptionsMonit
     TimeSpan Lease => lease ?? ((config?.CurrentValue.OnBehalf?.Timeout ?? C.OnBehalf.DefaultTimeout) + OnBehalfEndRetryPolicy.LeaseMargin);
 
     /// <inheritdoc/>
-    public Task<bool> TryRecordEnd(OnBehalfSession session, OnBehalfSessionEndReason reason, DateTimeOffset endedAt, CancellationToken ct)
+    public async Task<bool> TryRecordEnd(OnBehalfSession session, OnBehalfSessionEndReason reason, DateTimeOffset endedAt, CancellationToken ct) =>
+        await RecordEnd(session, reason, endedAt, ct) == OnBehalfEndRecordStatus.Recorded;
+
+    /// <inheritdoc/>
+    public Task<OnBehalfEndRecordStatus> RecordEnd(OnBehalfSession session, OnBehalfSessionEndReason reason, DateTimeOffset endedAt, CancellationToken ct)
     {
         lock (_gate)
         {
             var now = clock.GetUtcNow();
             Purge(now);
-            if (_ended.ContainsKey(session.SessionId) || _pending.ContainsKey(session.SessionId))
+            if (_ended.TryGetValue(session.SessionId, out var marker))
             {
-                return Task.FromResult(false);
+                return Task.FromResult(marker.Acknowledged ? OnBehalfEndRecordStatus.AlreadyEnded : OnBehalfEndRecordStatus.AlreadyEndedWithoutNotification);
             }
 
             _ended.Add(session.SessionId, new(reason, OnBehalfEndRetryPolicy.MarkerUntil(session, endedAt)));
             _pending.Add(session.SessionId, new(new(session, reason, endedAt, 0), now.Add(Lease)));
-            return Task.FromResult(true);
+            return Task.FromResult(OnBehalfEndRecordStatus.Recorded);
         }
     }
 
@@ -58,6 +62,10 @@ internal sealed class LocalOnBehalfSessionEnds(TimeProvider clock, IOptionsMonit
             if (acknowledged)
             {
                 _pending.Remove(sessionId);
+                if (_ended.TryGetValue(sessionId, out var marker))
+                {
+                    _ended[sessionId] = marker with { Acknowledged = true };
+                }
             }
             else if (_pending.TryGetValue(sessionId, out var scheduled))
             {
@@ -71,7 +79,15 @@ internal sealed class LocalOnBehalfSessionEnds(TimeProvider clock, IOptionsMonit
     }
 
     /// <inheritdoc/>
-    public Task Abandon(string sessionId, CancellationToken ct) => Completed(sessionId, true, ct);
+    public Task Abandon(string sessionId, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            _pending.Remove(sessionId);
+        }
+
+        return Task.CompletedTask;
+    }
 
     /// <inheritdoc/>
     public Task<IReadOnlyList<OnBehalfPendingEnd>> ClaimDue(int max, CancellationToken ct)
@@ -107,7 +123,8 @@ internal sealed class LocalOnBehalfSessionEnds(TimeProvider clock, IOptionsMonit
     /// <summary>Why a session ended and until when it is refused.</summary>
     /// <param name="Reason">Why the session ended.</param>
     /// <param name="Until">When the marker expires.</param>
-    sealed record Marker(OnBehalfSessionEndReason Reason, DateTimeOffset Until);
+    /// <param name="Acknowledged">Whether the application acknowledged the notification.</param>
+    sealed record Marker(OnBehalfSessionEndReason Reason, DateTimeOffset Until, bool Acknowledged = false);
 
     /// <summary>A pending notification and when it is next due.</summary>
     /// <param name="End">The pending end.</param>

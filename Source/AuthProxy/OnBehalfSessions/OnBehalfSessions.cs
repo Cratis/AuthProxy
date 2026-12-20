@@ -393,22 +393,25 @@ public sealed class OnBehalfSessions(
             return OnBehalfEndStatus.EndNotConfirmed;
         }
 
-        OnBehalfSessionCookie.Delete(context);
         ExpireIdentityState(context);
-        if (recorded == OnBehalfEndRecordStatus.AlreadyEnded)
+        var acknowledged = recorded == OnBehalfEndRecordStatus.AlreadyEnded;
+        if (recorded == OnBehalfEndRecordStatus.Recorded)
         {
-            return OnBehalfEndStatus.Ended;
+            logger.SessionEnded(session.SessionId, reason.ToWireValue());
+            acknowledged = await notifier.Ended(session, reason, endedAt, CancellationToken.None);
+            await ends.Completed(session.SessionId, acknowledged, CancellationToken.None);
+            if (!acknowledged)
+            {
+                logger.SessionEndRetryScheduled(session.SessionId);
+            }
         }
 
-        logger.SessionEnded(session.SessionId, reason.ToWireValue());
-        var acknowledged = await notifier.Ended(session, reason, endedAt, CancellationToken.None);
-        await ends.Completed(session.SessionId, acknowledged, CancellationToken.None);
-        if (acknowledged)
+        // A refused link must carry the same session again, so it cannot proceed while the end is still unacknowledged.
+        if (acknowledged || reason != OnBehalfSessionEndReason.IdentityFlowStarted || !context.Request.Path.StartsWithSegments(WellKnownPaths.Link))
         {
-            return OnBehalfEndStatus.Ended;
+            OnBehalfSessionCookie.Delete(context);
         }
 
-        logger.SessionEndRetryScheduled(session.SessionId);
-        return OnBehalfEndStatus.EndedWithoutNotification;
+        return acknowledged ? OnBehalfEndStatus.Ended : OnBehalfEndStatus.EndedWithoutNotification;
     }
 }
