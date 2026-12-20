@@ -474,7 +474,8 @@ AuthProxy publishes no JWKS document. Pin the public keys in the application's c
 | `OnBehalf:RecheckInterval` | `00:00:30` | How long a live answer is trusted. Between 1 second and 5 minutes. This is the longest a revoked grant can go on being honored on one instance. |
 | `OnBehalf:MaximumLifetime` | `01:00:00` | The longest a session may last, however long the grant is valid. Between 1 minute and 24 hours. |
 | `OnBehalf:SessionStore` | `Local` | `Local` keeps ended sessions and pending notifications in memory. `Redis` shares them across replicas. |
-| `OnBehalf:Redis:ConnectionString` | unset | Required in Redis mode. Supply it as a secret. |
+| `OnBehalf:Redis:ConnectionString` | unset | Required in Redis mode. Supply it as a secret and use TLS (`ssl=true`). |
+| `OnBehalf:Redis:AllowInsecureConnection` | `false` | Set to `true` only to allow plaintext Redis in a trusted local deployment. |
 | `OnBehalf:Redis:KeyPrefix` | `Cratis.AuthProxy:OnBehalf` | Namespace for the store. Use 1–128 printable ASCII characters, excluding spaces and braces. |
 | `OnBehalf:Timeout` | `00:00:10` | How long AuthProxy waits for each call to the application. Between 1 and 60 seconds. |
 | `OnBehalf:OmitActorHeaderOnBackChannelCalls` | `false` | Omits only `x-cratis-on-behalf-actor` from grant checks and session started/ended notifications. The receiver must verify the attestation and derive the actor from `act`. Forwarded requests and identity calls are unchanged. |
@@ -506,6 +507,8 @@ can lose ended-session records and pending notifications. Use a dedicated `KeyPr
 is separate from `DataProtection:Redis` and `Dpop:ReplayStore:Redis`. Replicas must share the same
 [data protection key ring](data-protection.md) to read pending records, which AuthProxy seals before writing them.
 Supply the connection string as a secret, for example as `Cratis__AuthProxy__OnBehalf__Redis__ConnectionString`.
+Redis TLS is required by default. Existing plaintext deployments must enable TLS (`ssl=true`), or explicitly
+set `Cratis__AuthProxy__OnBehalf__Redis__AllowInsecureConnection=true` if the connection is trusted and local.
 
 | Operation when Redis is unavailable | Result |
 |---|---|
