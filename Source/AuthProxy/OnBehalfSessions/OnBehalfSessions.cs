@@ -395,14 +395,21 @@ public sealed class OnBehalfSessions(
 
         ExpireIdentityState(context);
         var acknowledged = recorded == OnBehalfEndRecordStatus.AlreadyEnded;
-        if (recorded == OnBehalfEndRecordStatus.Recorded)
+        if (recorded is OnBehalfEndRecordStatus.Recorded or OnBehalfEndRecordStatus.RecordedWithoutRetry)
         {
             logger.SessionEnded(session.SessionId, reason.ToWireValue());
             acknowledged = await notifier.Ended(session, reason, endedAt, CancellationToken.None);
-            await ends.Completed(session.SessionId, acknowledged, CancellationToken.None);
-            if (!acknowledged)
+            if (acknowledged || recorded == OnBehalfEndRecordStatus.Recorded)
             {
-                logger.SessionEndRetryScheduled(session.SessionId);
+                await ends.Completed(session.SessionId, acknowledged, CancellationToken.None);
+                if (!acknowledged)
+                {
+                    logger.SessionEndRetryScheduled(session.SessionId);
+                }
+            }
+            else
+            {
+                logger.SessionEndNotificationQueueFull(session.SessionId);
             }
         }
 

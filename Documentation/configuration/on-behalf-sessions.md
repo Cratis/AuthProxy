@@ -515,6 +515,10 @@ Supply the connection string as a secret, for example as `Cratis__AuthProxy__OnB
 | End a session | `503 unavailable`; AuthProxy does not report an end, notify the application, clear the cookie, or buffer the write locally. Retry the end when Redis is reachable. |
 | Retry end notifications | Already-committed notifications resume when Redis is reachable. |
 
+The Redis retry queue holds at most 16,384 pending notifications per key prefix. Expired notifications are
+removed independently of delivery. If the queue is full, AuthProxy still records the end and calls the
+application once, but logs an error instead of scheduling a retry if that call is not acknowledged.
+
 During a partial Redis outage, a replica that cannot reach Redis refuses on-behalf requests and cannot confirm an end.
 Replicas that can reach Redis may still honor the session while its grant remains live, until an end is successfully committed to Redis.
 

@@ -158,10 +158,34 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
         (await replica.ClaimDue(1, CancellationToken.None)).Single().Session.ShouldEqual(session);
     }
 
+    /// <summary>Queue saturation never prevents revocation, and expiry makes room without delivering old ends.</summary>
+    /// <returns>The scenario operation.</returns>
+    [Fact]
+    public async Task should_bound_pending_notifications_without_dropping_revocations()
+    {
+        using var first = Replica(pendingLimit: 1);
+        using var second = Replica(pendingLimit: 1);
+        var at = _clock.GetUtcNow();
+        var stop = CancellationToken.None;
+        var original = Session(at);
+        var overflow = original with { SessionId = "overflow-session" };
+        (await first.RecordEnd(original, OnBehalfSessionEndReason.EndedByActor, at, stop)).ShouldEqual(OnBehalfEndRecordStatus.Recorded);
+        (await second.RecordEnd(overflow, OnBehalfSessionEndReason.EndedByActor, at, stop)).ShouldEqual(OnBehalfEndRecordStatus.RecordedWithoutRetry);
+        (await first.Find(overflow.SessionId, stop)).Status.ShouldEqual(OnBehalfEndLookupStatus.Ended);
+        _clock.Advance(_lease);
+        (await second.ClaimDue(2, stop)).Single().Session.ShouldEqual(original);
+
+        _clock.Advance(OnBehalfEndRetryPolicy.PendingRetention);
+        var replacement = Session(_clock.GetUtcNow()) with { SessionId = "replacement-session" };
+        (await first.RecordEnd(replacement, OnBehalfSessionEndReason.EndedByActor, _clock.GetUtcNow(), stop)).ShouldEqual(OnBehalfEndRecordStatus.Recorded);
+        _clock.Advance(_lease);
+        (await second.ClaimDue(2, stop)).Single().Session.ShouldEqual(replacement);
+    }
+
     static OnBehalfSession Session(DateTimeOffset at) => new(
         "original-session-id", new("provider", "actor", "actor@example.test"), "tenant", "represented-subject", "issue", at, at.AddHours(1));
 
-    RedisOnBehalfSessionEnds Replica(IDataProtectionProvider? protection = null, string? endpoint = null)
+    RedisOnBehalfSessionEnds Replica(IDataProtectionProvider? protection = null, string? endpoint = null, int pendingLimit = OnBehalfEndRetryPolicy.SharedPendingLimit)
     {
         var options = Options.Create(new C.AuthProxy
         {
@@ -171,7 +195,7 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
                 Redis = new() { ConnectionString = endpoint ?? redis.Endpoint, KeyPrefix = _prefix },
             },
         });
-        return new(options, _clock, protection ?? _protection, NullLogger<RedisOnBehalfSessionEnds>.Instance, _lease);
+        return new(options, _clock, protection ?? _protection, NullLogger<RedisOnBehalfSessionEnds>.Instance, _lease, pendingLimit: pendingLimit);
     }
 
     sealed class SwitchableProtection(IDataProtectionProvider inner) : IDataProtectionProvider, IDataProtector

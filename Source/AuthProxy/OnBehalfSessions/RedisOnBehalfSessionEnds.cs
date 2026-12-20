@@ -18,33 +18,50 @@ namespace Cratis.AuthProxy.OnBehalfSessions;
 /// <param name="logger">The logger.</param>
 /// <param name="lease">An explicit claim lease, overriding the one derived from configuration.</param>
 /// <param name="monitor">The AuthProxy configuration monitor, used for the notification timeout.</param>
+/// <param name="pendingLimit">The maximum number of notifications queued under this prefix.</param>
 internal sealed class RedisOnBehalfSessionEnds(
     IOptions<C.AuthProxy> config,
     TimeProvider clock,
     IDataProtectionProvider protection,
     ILogger<RedisOnBehalfSessionEnds> logger,
     TimeSpan? lease = null,
-    IOptionsMonitor<C.AuthProxy>? monitor = null) : IOnBehalfSessionEnds, IDisposable
+    IOptionsMonitor<C.AuthProxy>? monitor = null,
+    int pendingLimit = OnBehalfEndRetryPolicy.SharedPendingLimit) : IOnBehalfSessionEnds, IDisposable
 {
     // Line endings inside the Lua scripts do not matter to Redis.
 #pragma warning disable MA0136 // Raw String contains an implicit end of line character
 
+    const string PrunePendingScript = """
+        local function prune(pending, expiry, now)
+            local expired = redis.call('ZRANGEBYSCORE', expiry, '-inf', now, 'LIMIT', 0, 128)
+            if #expired > 0 then
+                redis.call('ZREM', pending, unpack(expired))
+                redis.call('ZREM', expiry, unpack(expired))
+            end
+        end
+
+        """;
+
     // Negative markers encode -(reason + 1) until the application acknowledges the notification.
     // A positive marker with a pending payload may have been written by v3.2.0 before acknowledgements were tracked.
-    const string RecordScript = """
+    const string RecordScript = PrunePendingScript + """
+        prune(KEYS[3], KEYS[4], ARGV[7])
         local marker = redis.call('GET', KEYS[1])
         if marker then
             if tonumber(marker) < 0 or redis.call('EXISTS', KEYS[2]) == 1 then return 3 end
             return 0
         end
         redis.call('SET', KEYS[1], -(tonumber(ARGV[1]) + 1), 'PX', ARGV[2])
+        if redis.call('ZCARD', KEYS[3]) >= tonumber(ARGV[8]) then return 4 end
         redis.call('HSET', KEYS[2], 'record', ARGV[3], 'attempts', 0)
         redis.call('PEXPIRE', KEYS[2], ARGV[4])
         redis.call('ZADD', KEYS[3], ARGV[5], ARGV[6])
+        redis.call('ZADD', KEYS[4], tonumber(ARGV[7]) + tonumber(ARGV[4]), ARGV[6])
         return 1
         """;
 
-    const string ClaimScript = """
+    const string ClaimScript = PrunePendingScript + """
+        prune(KEYS[1], KEYS[2], ARGV[1])
         local claimed = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, ARGV[2])
         for _, member in ipairs(claimed) do redis.call('ZADD', KEYS[1], ARGV[3], member) end
         return claimed
@@ -57,6 +74,7 @@ internal sealed class RedisOnBehalfSessionEnds(
             if marker and marker < 0 and ttl > 0 then redis.call('SET', KEYS[3], -marker - 1, 'PX', ttl) end
         end
         redis.call('ZREM', KEYS[2], ARGV[1])
+        redis.call('ZREM', KEYS[4], ARGV[1])
         return redis.call('DEL', KEYS[1])
         """;
 
@@ -76,11 +94,13 @@ internal sealed class RedisOnBehalfSessionEnds(
 
     RedisKey PendingKey => _prefix + "pending";
 
+    RedisKey ExpiryKey => _prefix + "pending-expiry";
+
     TimeSpan Lease => lease ?? (((monitor?.CurrentValue ?? config.Value).OnBehalf?.Timeout ?? C.OnBehalf.DefaultTimeout) + OnBehalfEndRetryPolicy.LeaseMargin);
 
     /// <inheritdoc/>
     public async Task<bool> TryRecordEnd(OnBehalfSession session, OnBehalfSessionEndReason reason, DateTimeOffset endedAt, CancellationToken ct) =>
-        await RecordEnd(session, reason, endedAt, ct) == OnBehalfEndRecordStatus.Recorded;
+        await RecordEnd(session, reason, endedAt, ct) is OnBehalfEndRecordStatus.Recorded or OnBehalfEndRecordStatus.RecordedWithoutRetry;
 
     /// <inheritdoc/>
     public async Task<OnBehalfEndRecordStatus> RecordEnd(OnBehalfSession session, OnBehalfSessionEndReason reason, DateTimeOffset endedAt, CancellationToken ct)
@@ -192,7 +212,7 @@ internal sealed class RedisOnBehalfSessionEnds(
             var db = await Database(ct);
             var now = clock.GetUtcNow();
             RedisValue[] arguments = [now.ToUnixTimeMilliseconds(), max, now.Add(Lease).ToUnixTimeMilliseconds()];
-            var members = (RedisResult[]?)await db.ScriptEvaluateAsync(ClaimScript, [PendingKey], arguments).WaitAsync(ct);
+            var members = (RedisResult[]?)await db.ScriptEvaluateAsync(ClaimScript, [PendingKey, ExpiryKey], arguments).WaitAsync(ct);
             List<OnBehalfPendingEnd> claimed = [];
             foreach (var member in members ?? [])
             {
@@ -278,14 +298,14 @@ internal sealed class RedisOnBehalfSessionEnds(
 
         var sealedRecord = _protector.Protect(JsonSerializer.Serialize(new EndRecord(session, reason, endedAt)));
         var member = Hash(session.SessionId);
-        RedisKey[] keys = [MarkerKey(member), RecordKey(member), PendingKey];
-        RedisValue[] arguments = [(int)reason, (long)markerTtl, sealedRecord, (long)pendingTtl, now.Add(Lease).ToUnixTimeMilliseconds(), member];
+        RedisKey[] keys = [MarkerKey(member), RecordKey(member), PendingKey, ExpiryKey];
+        RedisValue[] arguments = [(int)reason, (long)markerTtl, sealedRecord, (long)pendingTtl, now.Add(Lease).ToUnixTimeMilliseconds(), member, now.ToUnixTimeMilliseconds(), pendingLimit];
         var result = (int)await db.ScriptEvaluateAsync(RecordScript, keys, arguments).WaitAsync(ct);
         return (OnBehalfEndRecordStatus)result;
     }
 
     Task<RedisResult> RemovePending(IDatabase db, string member, bool acknowledged, CancellationToken ct) =>
-        db.ScriptEvaluateAsync(RemoveScript, [RecordKey(member), PendingKey, MarkerKey(member)], [member, acknowledged ? 1 : 0]).WaitAsync(ct);
+        db.ScriptEvaluateAsync(RemoveScript, [RecordKey(member), PendingKey, MarkerKey(member), ExpiryKey], [member, acknowledged ? 1 : 0]).WaitAsync(ct);
 
     async Task<OnBehalfPendingEnd?> ReadPending(IDatabase db, string? member, CancellationToken ct)
     {

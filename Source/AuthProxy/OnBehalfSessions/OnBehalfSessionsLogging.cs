@@ -26,6 +26,9 @@ internal static partial class OnBehalfSessionsLogging
     [LoggerMessage(LogLevel.Error, "On-behalf session {SessionId} end notification was abandoned after 24 hours without acknowledgement")]
     internal static partial void SessionEndNotificationAbandoned(this ILogger logger, string sessionId);
 
+    [LoggerMessage(LogLevel.Error, "On-behalf session {SessionId} ended but its notification was not acknowledged and cannot be retried because the Redis queue was full")]
+    internal static partial void SessionEndNotificationQueueFull(this ILogger logger, string sessionId);
+
     [LoggerMessage(LogLevel.Debug, "The on-behalf session end store could not be reached during session resolution")]
     internal static partial void SessionEndStoreCouldNotBeReached(this ILogger logger);
 

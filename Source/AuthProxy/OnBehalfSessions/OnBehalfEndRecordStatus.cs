@@ -17,4 +17,7 @@ public enum OnBehalfEndRecordStatus
 
     /// <summary>The session had already ended but its notification was not acknowledged.</summary>
     AlreadyEndedWithoutNotification = 3,
+
+    /// <summary>The session ended, but there was no room to queue notification retries.</summary>
+    RecordedWithoutRetry = 4,
 }
