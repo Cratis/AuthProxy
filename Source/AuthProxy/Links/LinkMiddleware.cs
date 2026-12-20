@@ -152,7 +152,7 @@ public class LinkMiddleware(
         return destination is not null && _framedDestinations.Contains(destination);
     }
 
-    static async Task<bool> EndOnBehalfSession(HttpContext context)
+    static async Task<bool> CanStartLink(HttpContext context)
     {
         if (!context.Request.Cookies.ContainsKey(Cookies.OnBehalf))
         {
@@ -161,18 +161,22 @@ public class LinkMiddleware(
 
         const OnBehalfSessionEndReason reason = OnBehalfSessionEndReason.IdentityFlowStarted;
         var status = await context.RequestServices.GetRequiredService<IOnBehalfSessions>().End(context, reason);
-        if (status != OnBehalfEndStatus.NoSession)
+        if (status == OnBehalfEndStatus.NoSession)
         {
-            context.Response.Headers[Headers.OnBehalfEnded] = reason.ToWireValue();
+            return true;
         }
 
+        context.Response.Headers[Headers.OnBehalfEnded] = reason.ToWireValue();
         if (status == OnBehalfEndStatus.EndedWithoutNotification)
         {
             context.Response.StatusCode = StatusCodes.Status502BadGateway;
             return false;
         }
 
-        return true;
+        // The request arrived while acting on behalf of someone else. Ending that session must not let
+        // this same confirmation start a link for the actor, even when the application acknowledged the end.
+        await LinkFlowPages.WriteFailed(context);
+        return false;
     }
 
     int? Reject(HttpContext context, string segment)
@@ -204,24 +208,20 @@ public class LinkMiddleware(
         // The account that confirmed is the account the link will be recorded for: the session the request
         // arrived with is read here, and the callback must find the same account again.
         var session = await context.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-        if (!LinkSessionBinding.TryCreate(session.Principal, out var binding))
+        var properties = new AuthenticationProperties { RedirectUri = ResolveReturnUrl(request.ReturnUrl) };
+        if (!LinkConfirmingAccount.TryCapture(context, session.Ticket, properties))
         {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return;
         }
 
-        if (!await EndOnBehalfSession(context))
+        if (!await CanStartLink(context))
         {
             return;
         }
 
-        var properties = new AuthenticationProperties
-        {
-            RedirectUri = ResolveReturnUrl(request.ReturnUrl),
-        };
         properties.Items[LinkModePropertyKey] = "true";
         properties.Items[LinkTokenPropertyKey] = request.Token;
-        properties.Items[LinkSessionBindingPropertyKey] = binding;
         properties.Items[LinkSchemePropertyKey] = request.Provider;
 
         logger.InitiatingLink(request.Provider);
