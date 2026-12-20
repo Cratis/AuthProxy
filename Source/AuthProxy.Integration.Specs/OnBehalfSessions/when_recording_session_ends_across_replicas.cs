@@ -81,22 +81,27 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
     [Fact]
     public async Task should_require_a_shared_commit_during_a_partial_outage()
     {
+        var adminOptions = ConfigurationOptions.Parse(redis.Endpoint);
+        adminOptions.AllowAdmin = true;
+        await using var admin = await ConnectionMultiplexer.ConnectAsync(adminOptions);
+        var database = admin.GetDatabase();
         var user = _prefix;
         var password = Guid.NewGuid().ToString("N");
-        await redis.Database.ExecuteAsync("ACL", "SETUSER", user, "on", ">" + password, "~{" + _prefix + "}:*", "+@all");
-        var firstEndpoint = ConfigurationOptions.Parse(redis.Endpoint);
-        firstEndpoint.User = user;
-        firstEndpoint.Password = password;
-        using var first = Replica(endpoint: firstEndpoint.ToString(includePassword: true));
-        using var second = Replica();
+        await database.ExecuteAsync("ACL", "SETUSER", user, "on", ">" + password, "~{" + _prefix + "}:*", "+@all");
         var at = _clock.GetUtcNow();
         var session = Session(at);
         var stop = CancellationToken.None;
-        (await first.Find(session.SessionId, stop)).Status.ShouldEqual(OnBehalfEndLookupStatus.NotEnded);
-        await redis.Database.ExecuteAsync("ACL", "SETUSER", user, "off");
-        await redis.Database.ExecuteAsync("CLIENT", "KILL", "USER", user);
         try
         {
+            var firstEndpoint = ConfigurationOptions.Parse(redis.Endpoint);
+            firstEndpoint.User = user;
+            firstEndpoint.Password = password;
+            using var first = Replica(endpoint: firstEndpoint.ToString(includePassword: true));
+            using var second = Replica();
+            (await first.Find(session.SessionId, stop)).Status.ShouldEqual(OnBehalfEndLookupStatus.NotEnded);
+            await database.ExecuteAsync("ACL", "SETUSER", user, "off");
+            await database.ExecuteAsync("CLIENT", "KILL", "USER", user);
+
             (await first.RecordEnd(session, OnBehalfSessionEndReason.EndedByActor, at, stop)).ShouldEqual(OnBehalfEndRecordStatus.NotConfirmed);
             (await first.Find(session.SessionId, stop)).Status.ShouldEqual(OnBehalfEndLookupStatus.Unavailable);
             // The connected replica may still admit the session: the failed request did not record an end.
@@ -108,7 +113,7 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
         }
         finally
         {
-            await redis.Database.ExecuteAsync("ACL", "DELUSER", user);
+            await database.ExecuteAsync("ACL", "DELUSER", user);
         }
 
         // A restarted replica sees the shared end on its first lookup, without an explicit flush.
