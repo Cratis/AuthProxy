@@ -258,7 +258,7 @@ public sealed class OnBehalfSessions(
             return await Ended(context, session, OnBehalfSessionEndReason.GrantExpired);
         }
 
-        return new(OnBehalfResolutionStatus.Active, new OnBehalfContext(session, grant.Principal!, actor!.ToBase64(), attestations));
+        return new(OnBehalfResolutionStatus.Active, new OnBehalfContext(session, grant.Principal!, actor.ToBase64(), attestations));
     }
 
     bool CanAct(HttpContext context, C.OnBehalf settings)
@@ -411,28 +411,31 @@ public sealed class OnBehalfSessions(
         }
 
         ExpireIdentityState(context);
-        var acknowledged = recorded switch
-        {
-            OnBehalfEndRecordStatus.AlreadyEnded => true,
-            OnBehalfEndRecordStatus.Recorded => await NotifyEnded(session, reason, endedAt, canRetry: true),
-            OnBehalfEndRecordStatus.RecordedWithoutRetry => await NotifyEnded(session, reason, endedAt, canRetry: false),
-            _ => false,
-        };
+        var acknowledged = await WasEndAcknowledged(session, reason, endedAt, recorded);
 
-        // A refused link must carry the same session again, so it cannot proceed while the end is still unacknowledged.
-        var isLink = reason == OnBehalfSessionEndReason.IdentityFlowStarted && context.Request.Path.StartsWithSegments(WellKnownPaths.Link);
-        if (acknowledged || !isLink)
+        // A refused link must carry the same session again while the end is still unacknowledged.
+        if (!acknowledged && IsLinkEnd(context, reason))
         {
-            OnBehalfSessionCookie.Delete(context);
+            return OnBehalfEndStatus.EndedWithoutNotification;
         }
 
-        if (acknowledged || (!isLink && recorded == OnBehalfEndRecordStatus.AlreadyEndedWithoutNotification))
-        {
-            return OnBehalfEndStatus.Ended;
-        }
-
-        return OnBehalfEndStatus.EndedWithoutNotification;
+        OnBehalfSessionCookie.Delete(context);
+        return acknowledged || recorded == OnBehalfEndRecordStatus.AlreadyEndedWithoutNotification
+            ? OnBehalfEndStatus.Ended
+            : OnBehalfEndStatus.EndedWithoutNotification;
     }
+
+    static bool IsLinkEnd(HttpContext context, OnBehalfSessionEndReason reason) =>
+        reason == OnBehalfSessionEndReason.IdentityFlowStarted && context.Request.Path.StartsWithSegments(WellKnownPaths.Link);
+
+    Task<bool> WasEndAcknowledged(OnBehalfSession session, OnBehalfSessionEndReason reason, DateTimeOffset endedAt, OnBehalfEndRecordStatus recorded) =>
+        recorded switch
+        {
+            OnBehalfEndRecordStatus.AlreadyEnded => Task.FromResult(true),
+            OnBehalfEndRecordStatus.Recorded => NotifyEnded(session, reason, endedAt, canRetry: true),
+            OnBehalfEndRecordStatus.RecordedWithoutRetry => NotifyEnded(session, reason, endedAt, canRetry: false),
+            _ => Task.FromResult(false),
+        };
 
     async Task<bool> NotifyEnded(OnBehalfSession session, OnBehalfSessionEndReason reason, DateTimeOffset endedAt, bool canRetry)
     {
