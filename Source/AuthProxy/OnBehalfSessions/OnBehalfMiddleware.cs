@@ -52,7 +52,8 @@ public class OnBehalfMiddleware(
         {
             // Invitations, registrations and account links act on the signed-in person's own account. Carrying the
             // represented user into one would accept an invitation, register or link an account as them, so the
-            // session ends and the flow goes on as the actor.
+            // session ends and the flow goes on as the actor. Link confirmations never reach this point: the link
+            // middleware ends the session itself and refuses the confirmation.
             if (context.Request.Cookies.ContainsKey(Cookies.OnBehalf))
             {
                 await sessions.End(context, OnBehalfSessionEndReason.IdentityFlowStarted);
