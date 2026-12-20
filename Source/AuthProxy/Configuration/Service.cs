@@ -286,7 +286,20 @@ public class Service
     /// resolver, deciding whom to ask, and the authorization cache, deciding whether a positive may be
     /// sealed into a cookie at all. They must never disagree about it.
     /// </remarks>
-    public bool ParticipatesInIdentityResolution => Backend is not null && (ResolveIdentityDetails ?? true);
+    public bool ParticipatesInIdentityResolution => Backend is not null && !Tenantless && (ResolveIdentityDetails ?? true);
+
+    /// <summary>
+    /// Gets or sets whether this service is served to a signed-in person without an organization, such as the lobby where an
+    /// invited person sets up their account before they belong to one.
+    /// </summary>
+    /// <remarks>
+    /// A request routed to the service resolves no tenant, is never refused for lacking one or sent to tenant selection,
+    /// and forwards no tenant. Sign-in is still required: the service gets the caller's identity and nothing else. The
+    /// service takes no part in identity resolution, which is asked per tenant. It must be reached through its own
+    /// <see cref="Hosts"/> or <see cref="PathPrefix"/> and must not be the <see cref="Default"/> service, so that a
+    /// tenantless request can never reach the application's own routes.
+    /// </remarks>
+    public bool Tenantless { get; set; }
 
     /// <summary>
     /// Gets or sets the endpoints that contribute roles to this service's callers, asked in order after the service's own

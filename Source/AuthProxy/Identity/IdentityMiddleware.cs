@@ -108,7 +108,8 @@ public class IdentityMiddleware(
         && !context.IsAnonymousPath(config)
         && !context.IsAuthenticationUI()
         && !context.IsInvitation()
-        && !context.IsRegistration();
+        && !context.IsRegistration()
+        && !context.IsTenantlessService(config);
 
     async Task Refuse(HttpContext context, C.AuthProxy config)
     {

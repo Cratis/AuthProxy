@@ -28,5 +28,8 @@ internal static class TenantSelectionExemptions
 
         // A path the deployment declares anonymous is served without regard to who is asking, so it
         // stays reachable for a caller who happens to be signed in without having chosen a tenant.
-        || context.IsAnonymousPath(config);
+        || context.IsAnonymousPath(config)
+
+        // A tenantless service serves people who have no organization yet; there is nothing to select.
+        || context.IsTenantlessService(config);
 }
