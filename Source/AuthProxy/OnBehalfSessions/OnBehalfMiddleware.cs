@@ -50,22 +50,7 @@ public class OnBehalfMiddleware(
 
         if (EntersIdentityFlow(context))
         {
-            // Invitations, registrations and account links act on the signed-in person's own account. Carrying the
-            // represented user into one would accept an invitation, register or link an account as them, so the
-            // session ends and the flow goes on as the actor.
-            if (context.Request.Cookies.ContainsKey(Cookies.OnBehalf))
-            {
-                var status = await sessions.End(context, OnBehalfSessionEndReason.IdentityFlowStarted);
-                if (status == OnBehalfEndStatus.EndNotConfirmed)
-                {
-                    context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-                    return;
-                }
-
-                context.Response.Headers[Headers.OnBehalfEnded] = OnBehalfSessionEndReason.IdentityFlowStarted.ToWireValue();
-            }
-
-            await next(context);
+            await ContinueIdentityFlow(context);
             return;
         }
 
@@ -93,6 +78,24 @@ public class OnBehalfMiddleware(
             case OnBehalfResolutionStatus.Unavailable:
                 context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
                 return;
+        }
+
+        await next(context);
+    }
+
+    async Task ContinueIdentityFlow(HttpContext context)
+    {
+        // These flows act on the signed-in person's account, never the represented user's.
+        if (context.Request.Cookies.ContainsKey(Cookies.OnBehalf))
+        {
+            var status = await sessions.End(context, OnBehalfSessionEndReason.IdentityFlowStarted);
+            if (status == OnBehalfEndStatus.EndNotConfirmed)
+            {
+                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                return;
+            }
+
+            context.Response.Headers[Headers.OnBehalfEnded] = OnBehalfSessionEndReason.IdentityFlowStarted.ToWireValue();
         }
 
         await next(context);
