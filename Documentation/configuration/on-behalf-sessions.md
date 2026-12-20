@@ -509,6 +509,8 @@ is separate from `DataProtection:Redis` and `Dpop:ReplayStore:Redis`. Replicas m
 Supply the connection string as a secret, for example as `Cratis__AuthProxy__OnBehalf__Redis__ConnectionString`.
 Redis TLS is required by default. Existing plaintext deployments must enable TLS (`ssl=true`), or explicitly
 set `Cratis__AuthProxy__OnBehalf__Redis__AllowInsecureConnection=true` if the connection is trusted and local.
+Use the StackExchange.Redis connection-string form (`host:6380,ssl=true,...`); `rediss://` URIs are not parsed
+and are refused.
 
 | Operation when Redis is unavailable | Result |
 |---|---|
@@ -524,6 +526,8 @@ application once, but logs an error instead of scheduling a retry if that call i
 
 During a partial Redis outage, a replica that cannot reach Redis refuses on-behalf requests and cannot confirm an end.
 Replicas that can reach Redis may still honor the session while its grant remains live, until an end is successfully committed to Redis.
+An end counts as committed once the Redis primary accepts it. With asynchronous replication, a failover before the
+marker replicates can lose it; use a Redis deployment that does not acknowledge writes it can lose on failover.
 
 ---
 

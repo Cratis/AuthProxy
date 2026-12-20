@@ -81,6 +81,8 @@ shows the confirmation page described below, whose button starts the provider ch
    protected authentication properties. When the request carries an on-behalf session, AuthProxy first ends it.
    If the end cannot be confirmed or the application has not acknowledged it, AuthProxy answers `502` without
    starting the provider challenge and retains the on-behalf cookie for retry.
+   This is a soft gate: a later request that finds the session ended clears the cookie, after which linking
+   proceeds. The application must still verify that the account confirming the link owns the link token.
 3. **On the provider callback the identity is captured, not signed in.** First the callback is checked: the
    provider must be the one selected, and the flow must carry the account binding. When the callback arrives
    with the session cookie, that session must be the account that confirmed the link; any mismatch ends on the
