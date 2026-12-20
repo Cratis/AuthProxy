@@ -39,37 +39,21 @@ public class ClientCredentialsServiceResolver(
         if (configuredServices.Length == 0)
         {
             logger.NoServicesConfiguredForClientCredentials();
-            service = default!;
-            errorDescription = UnresolvedServiceErrorDescription;
-            return false;
+            return RefuseTokenRequest(UnresolvedServiceErrorDescription, out service, out errorDescription);
         }
 
         if (!string.IsNullOrWhiteSpace(serviceName))
         {
-            var namedService = configuredServices.FirstOrDefault(_ => string.Equals(_.Name, serviceName, StringComparison.OrdinalIgnoreCase));
-            if (namedService is not null)
-            {
-                service = namedService;
-                errorDescription = string.Empty;
-                return true;
-            }
+            var namedService = FindByName(configuredServices, serviceName);
+            if (namedService is not null) return AcceptTokenRequest(namedService, out service, out errorDescription);
 
             logger.RequestedServiceNotConfiguredForClientCredentials(serviceName);
-            service = default!;
-            errorDescription = UnresolvedServiceErrorDescription;
-            return false;
+            return RefuseTokenRequest(UnresolvedServiceErrorDescription, out service, out errorDescription);
         }
 
-        if (configuredServices.Length == 1)
-        {
-            service = configuredServices[0];
-            errorDescription = string.Empty;
-            return true;
-        }
+        if (configuredServices.Length == 1) return AcceptTokenRequest(configuredServices[0], out service, out errorDescription);
 
-        service = default!;
-        errorDescription = "Multiple services are configured for client credentials. Specify the 'service' form field.";
-        return false;
+        return RefuseTokenRequest("Multiple services are configured for client credentials. Specify the 'service' form field.", out service, out errorDescription);
     }
 
     /// <summary>
@@ -169,44 +153,46 @@ public class ClientCredentialsServiceResolver(
         }
     }
 
+    static bool AcceptTokenRequest(ConfiguredClientCredentialsService resolved, out ConfiguredClientCredentialsService service, out string errorDescription)
+    {
+        service = resolved;
+        errorDescription = string.Empty;
+        return true;
+    }
+
+    static bool RefuseTokenRequest(string description, out ConfiguredClientCredentialsService service, out string errorDescription)
+    {
+        service = default!;
+        errorDescription = description;
+        return false;
+    }
+
+    static ConfiguredClientCredentialsService? FindByName(IEnumerable<ConfiguredClientCredentialsService> services, string name) =>
+        services.FirstOrDefault(_ => string.Equals(_.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    static string? GetRequestedService(HttpRequest request)
+    {
+        var requestedService = ServiceSelection.FromHeaders(request.Headers);
+        return string.IsNullOrWhiteSpace(requestedService)
+            ? request.Query["service"].FirstOrDefault()
+            : requestedService;
+    }
+
     bool TryResolveCandidate(HttpRequest request, out ConfiguredClientCredentialsService service)
     {
         var candidates = GetConfiguredServices()
             .Where(_ => request.Path.StartsWithSegments(new PathString(_.RoutePrefix), StringComparison.OrdinalIgnoreCase))
             .ToArray();
 
-        if (candidates.Length == 0)
-        {
-            service = default!;
-            return false;
-        }
+        var requestedService = candidates.Length == 0 ? null : GetRequestedService(request);
+        var resolved = SelectCandidate(candidates, requestedService);
+        service = resolved!;
+        return resolved is not null;
+    }
 
-        var requestedService = ServiceSelection.FromHeaders(request.Headers);
-        if (string.IsNullOrWhiteSpace(requestedService))
-        {
-            requestedService = request.Query["service"].FirstOrDefault();
-        }
-
-        if (!string.IsNullOrWhiteSpace(requestedService))
-        {
-            var namedService = candidates.FirstOrDefault(_ => string.Equals(_.Name, requestedService, StringComparison.OrdinalIgnoreCase));
-            if (namedService is not null)
-            {
-                service = namedService;
-                return true;
-            }
-
-            service = default!;
-            return false;
-        }
-
-        if (candidates.Length == 1)
-        {
-            service = candidates[0];
-            return true;
-        }
-
-        service = default!;
-        return false;
+    static ConfiguredClientCredentialsService? SelectCandidate(ConfiguredClientCredentialsService[] candidates, string? requestedService)
+    {
+        if (!string.IsNullOrWhiteSpace(requestedService)) return FindByName(candidates, requestedService);
+        return candidates.Length == 1 ? candidates[0] : null;
     }
 }
