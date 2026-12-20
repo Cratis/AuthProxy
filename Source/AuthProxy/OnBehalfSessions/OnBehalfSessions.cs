@@ -228,6 +228,11 @@ public sealed class OnBehalfSessions(
             return OnBehalfResolution.Unavailable;
         }
 
+        return await Admit(context, session, actor, grant);
+    }
+
+    async Task<OnBehalfResolution> Admit(HttpContext context, OnBehalfSession session, ClientPrincipal actor, OnBehalfGrant grant)
+    {
         // A different request or replica could have ended the session while we waited for the grant.
         var end = await ends.Find(session.SessionId, context.RequestAborted);
         if (end.Status == OnBehalfEndLookupStatus.Ended)
@@ -406,31 +411,46 @@ public sealed class OnBehalfSessions(
         }
 
         ExpireIdentityState(context);
-        var acknowledged = recorded == OnBehalfEndRecordStatus.AlreadyEnded;
-        if (recorded is OnBehalfEndRecordStatus.Recorded or OnBehalfEndRecordStatus.RecordedWithoutRetry)
+        var acknowledged = recorded switch
         {
-            logger.SessionEnded(session.SessionId, reason.ToWireValue());
-            acknowledged = await notifier.Ended(session, reason, endedAt, CancellationToken.None);
-            if (acknowledged || recorded == OnBehalfEndRecordStatus.Recorded)
-            {
-                await ends.Completed(session.SessionId, acknowledged, CancellationToken.None);
-                if (!acknowledged)
-                {
-                    logger.SessionEndRetryScheduled(session.SessionId);
-                }
-            }
-            else
-            {
-                logger.SessionEndNotificationQueueFull(session.SessionId);
-            }
-        }
+            OnBehalfEndRecordStatus.AlreadyEnded => true,
+            OnBehalfEndRecordStatus.Recorded => await NotifyEnded(session, reason, endedAt, canRetry: true),
+            OnBehalfEndRecordStatus.RecordedWithoutRetry => await NotifyEnded(session, reason, endedAt, canRetry: false),
+            _ => false,
+        };
 
         // A refused link must carry the same session again, so it cannot proceed while the end is still unacknowledged.
-        if (acknowledged || reason != OnBehalfSessionEndReason.IdentityFlowStarted || !context.Request.Path.StartsWithSegments(WellKnownPaths.Link))
+        var isLink = reason == OnBehalfSessionEndReason.IdentityFlowStarted && context.Request.Path.StartsWithSegments(WellKnownPaths.Link);
+        if (acknowledged || !isLink)
         {
             OnBehalfSessionCookie.Delete(context);
         }
 
-        return acknowledged ? OnBehalfEndStatus.Ended : OnBehalfEndStatus.EndedWithoutNotification;
+        if (acknowledged || (!isLink && recorded == OnBehalfEndRecordStatus.AlreadyEndedWithoutNotification))
+        {
+            return OnBehalfEndStatus.Ended;
+        }
+
+        return OnBehalfEndStatus.EndedWithoutNotification;
+    }
+
+    async Task<bool> NotifyEnded(OnBehalfSession session, OnBehalfSessionEndReason reason, DateTimeOffset endedAt, bool canRetry)
+    {
+        logger.SessionEnded(session.SessionId, reason.ToWireValue());
+        var acknowledged = await notifier.Ended(session, reason, endedAt, CancellationToken.None);
+        if (acknowledged || canRetry)
+        {
+            await ends.Completed(session.SessionId, acknowledged, CancellationToken.None);
+            if (!acknowledged)
+            {
+                logger.SessionEndRetryScheduled(session.SessionId);
+            }
+        }
+        else
+        {
+            logger.SessionEndNotificationQueueFull(session.SessionId);
+        }
+
+        return acknowledged;
     }
 }

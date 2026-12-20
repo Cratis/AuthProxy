@@ -82,10 +82,12 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
     public async Task should_require_a_shared_commit_during_a_partial_outage()
     {
         var user = _prefix;
-        await redis.Database.ExecuteAsync("ACL", "SETUSER", user, "on", "nopass", "~{" + _prefix + "}:*", "+@all");
+        var password = Guid.NewGuid().ToString("N");
+        await redis.Database.ExecuteAsync("ACL", "SETUSER", user, "on", ">" + password, "~{" + _prefix + "}:*", "+@all");
         var firstEndpoint = ConfigurationOptions.Parse(redis.Endpoint);
         firstEndpoint.User = user;
-        using var first = Replica(endpoint: firstEndpoint.ToString());
+        firstEndpoint.Password = password;
+        using var first = Replica(endpoint: firstEndpoint.ToString(includePassword: true));
         using var second = Replica();
         var at = _clock.GetUtcNow();
         var session = Session(at);

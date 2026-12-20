@@ -108,7 +108,7 @@ internal sealed class RedisOnBehalfSessionEnds(
         try
         {
             var db = await Database(ct);
-            return await Record(db, session, reason, endedAt, ct);
+            return await Record(db, new EndRecord(session, reason, endedAt), ct);
         }
         catch (Exception exception) when (StoreFailed(exception))
         {
@@ -286,20 +286,20 @@ internal sealed class RedisOnBehalfSessionEnds(
         }
     }
 
-    async Task<OnBehalfEndRecordStatus> Record(IDatabase db, OnBehalfSession session, OnBehalfSessionEndReason reason, DateTimeOffset endedAt, CancellationToken ct)
+    async Task<OnBehalfEndRecordStatus> Record(IDatabase db, EndRecord end, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var markerTtl = (OnBehalfEndRetryPolicy.MarkerUntil(session, endedAt) - now).TotalMilliseconds;
-        var pendingTtl = (endedAt.Add(OnBehalfEndRetryPolicy.PendingRetention) - now).TotalMilliseconds;
+        var markerTtl = (OnBehalfEndRetryPolicy.MarkerUntil(end.Session, end.EndedAt) - now).TotalMilliseconds;
+        var pendingTtl = (end.EndedAt.Add(OnBehalfEndRetryPolicy.PendingRetention) - now).TotalMilliseconds;
         if (markerTtl < 1 || pendingTtl < 1)
         {
             return OnBehalfEndRecordStatus.NotConfirmed;
         }
 
-        var sealedRecord = _protector.Protect(JsonSerializer.Serialize(new EndRecord(session, reason, endedAt)));
-        var member = Hash(session.SessionId);
+        var sealedRecord = _protector.Protect(JsonSerializer.Serialize(end));
+        var member = Hash(end.Session.SessionId);
         RedisKey[] keys = [MarkerKey(member), RecordKey(member), PendingKey, ExpiryKey];
-        RedisValue[] arguments = [(int)reason, (long)markerTtl, sealedRecord, (long)pendingTtl, now.Add(Lease).ToUnixTimeMilliseconds(), member, now.ToUnixTimeMilliseconds(), pendingLimit];
+        RedisValue[] arguments = [(int)end.Reason, (long)markerTtl, sealedRecord, (long)pendingTtl, now.Add(Lease).ToUnixTimeMilliseconds(), member, now.ToUnixTimeMilliseconds(), pendingLimit];
         var result = (int)await db.ScriptEvaluateAsync(RecordScript, keys, arguments).WaitAsync(ct);
         return (OnBehalfEndRecordStatus)result;
     }
