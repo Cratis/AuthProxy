@@ -318,7 +318,7 @@ internal sealed class RedisOnBehalfSessionEnds(
         var sealedRecord = (string?)fields[0];
         if (sealedRecord is null)
         {
-            await db.SortedSetRemoveAsync(PendingKey, member).WaitAsync(ct);
+            await RemovePending(db, member, false, ct);
             return null;
         }
 

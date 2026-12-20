@@ -16,5 +16,5 @@ public class and_the_session_store_is_unavailable : an_unavailable_end_store
 
     [Fact] void should_not_confirm_the_end() => _result.ShouldEqual(OnBehalfEndStatus.EndNotConfirmed);
     [Fact] void should_keep_the_session_cookie_for_a_retry() => SetCookie.ShouldBeEmpty();
-    [Fact] async Task should_not_tell_the_application_it_ended() => await _notifier.DidNotReceiveWithAnyArgs().Ended(default, default, default, default);
+    [Fact] async Task should_not_tell_the_application_it_ended() => await _notifier.DidNotReceiveWithAnyArgs().Ended(default!, default, default, default);
 }

@@ -230,18 +230,30 @@ public sealed class OnBehalfSessions(
 
         // A different request or replica could have ended the session while we waited for the grant.
         var end = await ends.Find(session.SessionId, context.RequestAborted);
-        switch (end.Status)
+        if (end.Status == OnBehalfEndLookupStatus.Ended)
         {
-            case OnBehalfEndLookupStatus.Ended:
-                return RefuseEnded(context, end);
-            case OnBehalfEndLookupStatus.Unavailable:
-                logger.SessionEndStoreCouldNotBeReached();
-                return OnBehalfResolution.Unavailable;
-            case OnBehalfEndLookupStatus.NotEnded:
-                return new(OnBehalfResolutionStatus.Active, new OnBehalfContext(session, grant.Principal!, actor!.ToBase64(), attestations));
-            default:
-                throw new ArgumentOutOfRangeException(nameof(end), end.Status, "Unknown on-behalf end lookup status.");
+            return RefuseEnded(context, end);
         }
+
+        if (end.Status != OnBehalfEndLookupStatus.NotEnded)
+        {
+            logger.SessionEndStoreCouldNotBeReached();
+            return OnBehalfResolution.Unavailable;
+        }
+
+        // The final store read can itself take time. Never admit a request past either deadline.
+        var now = ledger.Now;
+        if (session.ExpiresAt <= now)
+        {
+            return await Ended(context, session, OnBehalfSessionEndReason.LifetimeExceeded);
+        }
+
+        if (grant.ValidUntil <= now)
+        {
+            return await Ended(context, session, OnBehalfSessionEndReason.GrantExpired);
+        }
+
+        return new(OnBehalfResolutionStatus.Active, new OnBehalfContext(session, grant.Principal!, actor!.ToBase64(), attestations));
     }
 
     bool CanAct(HttpContext context, C.OnBehalf settings)

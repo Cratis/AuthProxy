@@ -135,7 +135,10 @@ Canonical identity is opt-in per provider. During migration, the application end
 bodies. For a canonical body, bind the account with the complete `(providerKey, issuer, subject)` tuple;
 never treat `subject` alone or the compatibility `identityProvider` field as the stable account key.
 The tuple records provider authentication metadata only. The application still decides whether that identity
-may link a credential to the current account.
+may link a credential to the current account. The application must validate ownership before consuming a token or
+linking a credential: the token's owner must match the authenticated account that confirmed the flow. The bearer token
+selects a pending link; neither the token's presence nor the newly returned provider subject proves ownership. The
+current AuthProxy exchange does not transmit the confirming account identity to the application.
 
 ---
 
