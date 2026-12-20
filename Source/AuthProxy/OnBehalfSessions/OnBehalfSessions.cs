@@ -135,6 +135,13 @@ public sealed class OnBehalfSessions(
         context.Response.Cookies.Delete(Cookies.IdentityAuthorization);
     }
 
+    static OnBehalfResolution RefuseEnded(HttpContext context, OnBehalfEndLookup end)
+    {
+        OnBehalfSessionCookie.Delete(context);
+        ExpireIdentityState(context);
+        return new(OnBehalfResolutionStatus.Ended, Reason: end.Reason);
+    }
+
     static bool IsValidStart(OnBehalfStartRequest request, ClientPrincipal actor) =>
         IsValid(request.Tenant) && IsValid(request.Subject) && IsValid(request.Issue)
         && !string.Equals(request.Subject, actor.UserId, StringComparison.Ordinal);
@@ -221,7 +228,20 @@ public sealed class OnBehalfSessions(
             return OnBehalfResolution.Unavailable;
         }
 
-        return new(OnBehalfResolutionStatus.Active, new OnBehalfContext(session, grant.Principal!, actor!.ToBase64(), attestations));
+        // A different request or replica could have ended the session while we waited for the grant.
+        var end = await ends.Find(session.SessionId, context.RequestAborted);
+        switch (end.Status)
+        {
+            case OnBehalfEndLookupStatus.Ended:
+                return RefuseEnded(context, end);
+            case OnBehalfEndLookupStatus.Unavailable:
+                logger.SessionEndStoreCouldNotBeReached();
+                return OnBehalfResolution.Unavailable;
+            case OnBehalfEndLookupStatus.NotEnded:
+                return new(OnBehalfResolutionStatus.Active, new OnBehalfContext(session, grant.Principal!, actor!.ToBase64(), attestations));
+            default:
+                throw new ArgumentOutOfRangeException(nameof(end), end.Status, "Unknown on-behalf end lookup status.");
+        }
     }
 
     bool CanAct(HttpContext context, C.OnBehalf settings)
@@ -241,9 +261,7 @@ public sealed class OnBehalfSessions(
         var end = await ends.Find(session.SessionId, context.RequestAborted);
         if (end.Status == OnBehalfEndLookupStatus.Ended)
         {
-            OnBehalfSessionCookie.Delete(context);
-            ExpireIdentityState(context);
-            return new(OnBehalfResolutionStatus.Ended, Reason: end.Reason);
+            return RefuseEnded(context, end);
         }
 
         // The cookie is worth nothing on its own: it only ever extends the actor's own session. A request with no
