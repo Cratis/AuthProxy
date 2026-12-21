@@ -87,7 +87,13 @@ public sealed class ForwardedIdentitySigningConfigurationValidator : IValidateOp
         return SameDestination(first, second) && string.Equals(firstAddress.AbsolutePath, secondAddress.AbsolutePath, StringComparison.Ordinal);
     }
 
-    // An authority does not borrow trust from a service or tenant selection, even at the same address.
+    /// <summary>
+    /// Checks that two signers are the same kind of destination with the same key id. An authority does not borrow trust
+    /// from a service or tenant selection, even at the same address.
+    /// </summary>
+    /// <param name="first">The signer registered first.</param>
+    /// <param name="second">The signer being checked.</param>
+    /// <returns><see langword="true"/> when both are the same kind of destination with the same key id.</returns>
     static bool SameDestination(Signer first, Signer second) =>
         first.Destination == second.Destination && string.Equals(first.Key.KeyId, second.Key.KeyId, StringComparison.Ordinal);
 
