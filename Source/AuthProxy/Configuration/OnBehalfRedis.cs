@@ -12,8 +12,8 @@ public class OnBehalfRedis
     /// <summary>Gets or sets the Redis connection string. Supply this value as a secret.</summary>
     public string ConnectionString { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets whether to allow a plaintext connection for a trusted local deployment. Defaults to false.</summary>
-    public bool AllowInsecureConnection { get; set; }
+    /// <summary>Gets or sets whether to allow a plaintext connection. Defaults to true for compatibility.</summary>
+    public bool AllowInsecureConnection { get; set; } = true;
 
     /// <summary>Gets or sets the namespace for the ended-session keys. Use a dedicated prefix per deployment.</summary>
     public string KeyPrefix { get; set; } = DefaultKeyPrefix;

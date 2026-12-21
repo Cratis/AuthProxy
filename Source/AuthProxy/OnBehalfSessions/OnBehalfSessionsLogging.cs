@@ -49,4 +49,7 @@ internal static partial class OnBehalfSessionsLogging
 
     [LoggerMessage(LogLevel.Information, "Redis storage was selected for on-behalf session ends with key prefix {KeyPrefix}")]
     internal static partial void RedisSessionStoreSelected(this ILogger logger, string keyPrefix);
+
+    [LoggerMessage(LogLevel.Warning, "The on-behalf Redis connection uses plaintext because OnBehalf:Redis:AllowInsecureConnection is true. A future major release will require TLS. Configure ssl=true and set OnBehalf:Redis:AllowInsecureConnection to false to require TLS now.")]
+    internal static partial void RedisSessionStoreUsesPlaintext(this ILogger logger);
 }
