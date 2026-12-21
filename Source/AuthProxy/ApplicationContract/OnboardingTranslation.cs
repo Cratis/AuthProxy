@@ -37,6 +37,7 @@ public static class OnboardingTranslation
         "subjectAlreadyExistsUrl",
         "tenantClaim",
         "emailClaim",
+        "requireVerifiedEmail",
         "expectedAccountCheck",
         "attestation.lifetimeSeconds"
     ];
@@ -69,6 +70,14 @@ public static class OnboardingTranslation
         settings.Set($"{invite}:TenantClaim", environment.Find(ApplicationContractKeys.OnboardingValue("tenantClaim")) ?? "tenant_id");
         settings.Set($"{invite}:EmailClaim", environment.Find(ApplicationContractKeys.OnboardingValue("emailClaim")) ?? "email");
         settings.Set($"{invite}:Lobby:Frontend:BaseUrl", RequireUrl("lobbyFrontendBaseUrl"));
+
+        // The contract only ever turns recipient binding on. Its settings are layered over the rest of the
+        // configuration, so writing false would silently undo a binding an operator configured directly.
+        if (OptionalBoolean(environment, "requireVerifiedEmail") == true)
+        {
+            settings.Set($"{invite}:RequireVerifiedEmail", bool.TrueString);
+        }
+
         OptionalUrl("lobbyBackendBaseUrl", $"{invite}:Lobby:Backend:BaseUrl");
         OptionalUrl("registrationBaseUrl", $"{invite}:Lobby:Registration:BaseUrl");
         OptionalUrl("subjectAlreadyExistsUrl", $"{invite}:SubjectAlreadyExistsUrl");
@@ -82,22 +91,12 @@ public static class OnboardingTranslation
 
         // The hand-off and the invitation come from the same Ante, so the check trusts the issuer already configured
         // above rather than asking a deployment to configure the same key twice.
-        var expectedAccountCheck = environment.Find(ApplicationContractKeys.OnboardingValue("expectedAccountCheck"));
-        if (expectedAccountCheck is not null)
+        if (OptionalBoolean(environment, "expectedAccountCheck") == true)
         {
-            if (!bool.TryParse(expectedAccountCheck, out var checksExpectedAccount))
-            {
-                throw new ApplicationContractException(
-                    $"Environment '{environment.Name}': key '{ApplicationContractKeys.OnboardingValue("expectedAccountCheck")}' must be true or false.");
-            }
-
-            if (checksExpectedAccount)
-            {
-                const string expectedAccount = "SignIn:ExpectedAccount";
-                settings.Set($"{expectedAccount}:TrustInvitationIssuer", bool.TrueString);
-                settings.Set($"{expectedAccount}:Issuer", Require("issuer"));
-                settings.Set($"{expectedAccount}:Audience", Require("audience"));
-            }
+            const string expectedAccount = "SignIn:ExpectedAccount";
+            settings.Set($"{expectedAccount}:TrustInvitationIssuer", bool.TrueString);
+            settings.Set($"{expectedAccount}:Issuer", Require("issuer"));
+            settings.Set($"{expectedAccount}:Audience", Require("audience"));
         }
 
         var lifetime = environment.Find(ApplicationContractKeys.OnboardingValue("attestation.lifetimeSeconds"));
@@ -111,5 +110,32 @@ public static class OnboardingTranslation
 
             settings.Set($"{invite}:Attestation:Lifetime", TimeSpan.FromSeconds(seconds).ToString());
         }
+    }
+
+    /// <summary>
+    /// Reads an optional onboarding switch. An empty value is refused rather than read as no key: an empty override could
+    /// otherwise hide a <c language="text">true</c> configured underneath it and switch a security check off. Only omitting
+    /// the key means "not turned on here".
+    /// </summary>
+    /// <param name="environment">The environment to read from.</param>
+    /// <param name="key">The onboarding key, without the onboarding prefix.</param>
+    /// <returns>The switch value, or <see langword="null"/> when the key is not set.</returns>
+    /// <exception cref="ApplicationContractException">Thrown when the value is empty or not <c language="text">true</c> or <c language="text">false</c>.</exception>
+    static bool? OptionalBoolean(ApplicationEnvironment environment, string key)
+    {
+        var flatKey = ApplicationContractKeys.OnboardingValue(key);
+        var value = environment.FindStrict(flatKey);
+        if (value is null)
+        {
+            return null;
+        }
+
+        if (!bool.TryParse(value, out var parsed))
+        {
+            throw new ApplicationContractException(
+                $"Environment '{environment.Name}': key '{ApplicationContractKeys.OnboardingValue(key)}' must be true or false.");
+        }
+
+        return parsed;
     }
 }

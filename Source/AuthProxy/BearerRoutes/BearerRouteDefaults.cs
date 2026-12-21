@@ -41,4 +41,7 @@ public static class BearerRouteDefaults
 
     /// <summary>The service selected by the bearer route.</summary>
     internal const string ServiceItemKey = "Cratis.AuthProxy.BearerRoutes.Service";
+
+    /// <summary>The options snapshot used to select and authenticate the bearer route.</summary>
+    internal static readonly object OptionsSnapshotItemKey = new();
 }

@@ -1,9 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.AuthProxy.ForwardedIdentity;
 using Cratis.AuthProxy.Identity;
 using Cratis.AuthProxy.Rehearsals;
-using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using Yarp.ReverseProxy.Transforms;
 using C = Cratis.AuthProxy.Configuration;
@@ -68,26 +68,27 @@ public class BearerRouteHeadersTransform : RequestTransform
             headers.TryAddWithoutValidation(Headers.TokenClientId, HeaderValue.ToTransportValue(identity.ClientId));
         }
 
-        if (context.HttpContext.Items[BearerRouteDefaults.ServiceItemKey] is string service)
+        var service = context.HttpContext.Items[BearerRouteDefaults.ServiceItemKey] as string;
+        if (service is not null)
         {
             var value = HeaderValue.ToTransportValue(service);
             context.ProxyRequest.Headers.TryAddWithoutValidation(Headers.ServiceId, value);
             context.ProxyRequest.Headers.TryAddWithoutValidation(Headers.LegacyServiceId, value);
-            ApplyRehearsal(context, service, identity.Rehearsal);
         }
 
+        ApplySigningSnapshot(context, service, identity.Rehearsal);
         return ValueTask.CompletedTask;
     }
 
-    static void ApplyRehearsal(RequestTransformContext context, string service, string? rehearsal)
+    static void ApplySigningSnapshot(RequestTransformContext context, string? service, string? rehearsal)
     {
-        if (rehearsal is null)
-        {
-            return;
-        }
+        var configuration = context.HttpContext.Items[BearerRouteDefaults.OptionsSnapshotItemKey] as C.AuthProxy;
+        var settings = service is not null && configuration is not null && configuration.Services.TryGetValue(service, out var selected)
+            ? selected.ForwardedIdentity
+            : null;
+        context.ProxyRequest.Options.Set(ForwardedIdentitySigningSnapshot.OptionsKey, new(settings, rehearsal));
 
-        var config = context.HttpContext.RequestServices?.GetService<IOptionsMonitor<C.AuthProxy>>()?.CurrentValue;
-        if (config is not null && config.Services.TryGetValue(service, out var selected) && RehearsalHeaders.AreForwardedTo(selected))
+        if (rehearsal is not null && settings?.Version == "v1")
         {
             RehearsalHeaders.Apply(context.ProxyRequest.Headers, new(rehearsal, null, OverridePermission.None));
         }

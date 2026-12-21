@@ -14,7 +14,7 @@ namespace Cratis.AuthProxy.BearerRoutes.for_BearerRouteMiddleware;
 public class when_enforcing_https : given_a_credential_dispatching_gate
 {
     void Establish() => Validator.Validate(Arg.Any<HttpRequest>(), Arg.Any<ResolvedBearerRoute>(), Arg.Any<CancellationToken>())
-        .Returns(BearerTokenValidation.Success(new ClaimsPrincipal(new ClaimsIdentity("external")), "tenant-a"));
+        .Returns(BearerTokenValidation.Success(new ClaimsPrincipal(new ClaimsIdentity("external")), "tenant-a") with { VerifiedClaims = [] });
 
     [Theory]
     [InlineData(null)]

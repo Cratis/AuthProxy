@@ -6,6 +6,7 @@ using Cratis.AuthProxy.Authentication;
 using Cratis.AuthProxy.Authorization;
 using Cratis.AuthProxy.BearerRoutes;
 using Cratis.AuthProxy.BearerRoutes.Introspection;
+using Cratis.AuthProxy.Rehearsals;
 using Cratis.AuthProxy.Tenancy;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
@@ -23,8 +24,8 @@ sealed class OAuthGrantGate : IDisposable
     internal const string CredentialId = "22222222-2222-4222-8222-222222222222";
     internal const string Subject = "11111111-1111-4111-8111-111111111111";
     readonly RSA _key = RSA.Create(2048);
-    readonly IOptionsMonitor<C.AuthProxy> _monitor = Substitute.For<IOptionsMonitor<C.AuthProxy>>();
     readonly IBearerIssuerMetadata _metadata = Substitute.For<IBearerIssuerMetadata>();
+    internal IOptionsMonitor<C.AuthProxy> Options { get; } = Substitute.For<IOptionsMonitor<C.AuthProxy>>();
     internal IBearerRouteForwarder Forwarder { get; } = Substitute.For<IBearerRouteForwarder>();
     internal IBearerTokenIntrospector Introspector { get; } = Substitute.For<IBearerTokenIntrospector>();
     internal DefaultHttpContext Http { get; } = new();
@@ -37,7 +38,7 @@ sealed class OAuthGrantGate : IDisposable
     {
         Route.Issuers.Add(Issuer);
         Service = new() { Backend = new() { BaseUrl = "https://backend.example.test" }, PathPrefix = "/api", BearerRoutes = [Route], ForwardedIdentity = new() { Version = "v2" } };
-        _monitor.CurrentValue.Returns(new C.AuthProxy { Services = new Dictionary<string, C.Service> { ["app"] = Service } });
+        Options.CurrentValue.Returns(new C.AuthProxy { Services = new Dictionary<string, C.Service> { ["app"] = Service } });
         _metadata.GetSigningKeys(Arg.Any<ResolvedBearerIssuer>(), Arg.Any<CancellationToken>(), Arg.Any<bool>()).Returns(Task.FromResult<IReadOnlyCollection<SecurityKey>?>([new RsaSecurityKey(_key) { KeyId = "test-key" }]));
         Introspector.IntrospectWithEvidence(Arg.Any<string>(), Arg.Any<BearerTokenValidation>(), Arg.Any<ResolvedBearerIssuer>(), Arg.Any<CancellationToken>()).Returns(new IntrospectionResult(IntrospectionVerdict.Active, new(CredentialId, "7"), DateTimeOffset.UtcNow.AddMinutes(1)) { ValidUntil = DateTimeOffset.UtcNow.AddSeconds(30) });
         Forwarder.Forward(Arg.Any<HttpContext>(), Arg.Any<ResolvedBearerRoute>(), Arg.Any<BearerForwardedIdentity?>()).Returns(call =>
@@ -79,7 +80,7 @@ sealed class OAuthGrantGate : IDisposable
         return new JsonWebTokenHandler().CreateToken(descriptor);
     }
 
-    internal Task Invoke(string token)
+    internal Task Invoke(string token, IRehearsalSelectionLock? selectionLock = null, IBearerTokenValidator? validator = null)
     {
         Http.Request.Headers.Authorization = "Bearer " + token;
         var access = Substitute.For<IAccessPolicy>();
@@ -88,15 +89,16 @@ sealed class OAuthGrantGate : IDisposable
         tenants.VerifyAsync(Arg.Any<string>()).Returns(true);
         var gate = new BearerRouteMiddleware(
             _ => throw new InvalidOperationException("The bearer route must own this request."),
-            _monitor,
-            new BearerTokenValidator(_metadata),
+            Options,
+            validator ?? new BearerTokenValidator(_metadata),
             Introspector,
             access,
             tenants,
             Substitute.For<ITenantResolver>(),
             Forwarder,
             new ClientCredentialsTokenProtector(new EphemeralDataProtectionProvider()),
-            NullLogger<BearerRouteMiddleware>.Instance);
+            NullLogger<BearerRouteMiddleware>.Instance,
+            selectionLock: selectionLock);
         return gate.InvokeAsync(Http);
     }
 

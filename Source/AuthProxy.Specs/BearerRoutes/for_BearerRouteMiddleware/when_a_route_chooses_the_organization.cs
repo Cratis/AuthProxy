@@ -56,7 +56,7 @@ public class when_a_route_chooses_the_organization : Specification
         var options = Substitute.For<IOptionsMonitor<C.AuthProxy>>();
         options.CurrentValue.Returns(current);
         var validator = Substitute.For<IBearerTokenValidator>();
-        validator.Validate(_context.Request, Arg.Any<ResolvedBearerRoute>(), Arg.Any<CancellationToken>()).Returns(BearerTokenValidation.Success(_person, "realm"));
+        validator.Validate(_context.Request, Arg.Any<ResolvedBearerRoute>(), Arg.Any<CancellationToken>()).Returns(BearerTokenValidation.Success(_person, "realm") with { VerifiedClaims = [] });
         var resolver = Substitute.For<ITenantResolver>();
         resolver.ResolveEach(_context).Returns([]);
         var policy = Substitute.For<IAccessPolicy>();
