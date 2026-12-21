@@ -15,4 +15,18 @@ namespace Cratis.AuthProxy;
 public sealed record TenantResolutionResult(
     string TenantId,
     C.TenantSourceIdentifierResolverType Strategy,
-    string? SubHostParentHost = null);
+    string? SubHostParentHost = null)
+{
+    /// <summary>
+    /// Gets a value indicating whether the tenant names where the request goes: its host, route or the deployment's
+    /// fixed tenant.
+    /// </summary>
+    /// <remarks>
+    /// A tenant taken from the caller's own claims or selection, or a fallback default, is only a statement about the
+    /// caller, not about where the request goes.
+    /// </remarks>
+    public bool IsAddressedByRequest => Strategy is C.TenantSourceIdentifierResolverType.Host
+        or C.TenantSourceIdentifierResolverType.SubHost
+        or C.TenantSourceIdentifierResolverType.Route
+        or C.TenantSourceIdentifierResolverType.Specified;
+}

@@ -1,3 +1,5 @@
+First, read the shared rules at `.cratis/ai/rules/general.md` from the repository root.
+
 # AuthProxy — project context
 
 Authentication and multi-tenancy gateway for ASP.NET Core applications.

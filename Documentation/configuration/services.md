@@ -51,6 +51,7 @@ Services are configured under `Cratis:AuthProxy:Services`, keyed by a friendly n
 | `Hosts` | `string[]` | `[]` | Host names (with an optional port) that route to this service. See [Routing by host or path prefix](#routing-by-host-or-path-prefix). |
 | `PathPrefix` | `string` | `""` | Path prefix that routes to this service, for example `/reporting`. See [Routing by host or path prefix](#routing-by-host-or-path-prefix). |
 | `StripPathPrefix` | `bool` | `false` | Remove `PathPrefix` from the forwarded path and send it in `X-Forwarded-Prefix`. |
+| `Tenantless` | `bool` | `false` | Serves this service to a signed-in person who has no organization yet, such as a lobby under `/lobby`. See [Serving people without an organization](#serving-people-without-an-organization). |
 | `Default` | `bool` | `false` | Keeps the plain catch-all routes on this service although other services are configured. At most one service sets it, and it declares neither `Hosts` nor a `PathPrefix`. See [gRPC services](grpc-services.md#keeping-the-application-the-default). |
 | `ResolveIdentityDetails` | `bool?` | `true` when Backend is set | Whether to call `/.cratis/me` on this service **at all**. See [Identity enrichment](#identity-enrichment). |
 | `IdentityVerification` | `Required` \| `BestEffort` | `Required` | What that call's answer **means**. `Required` fails closed; `BestEffort` is the explicit opt-in for an endpoint that only enriches. See [Identity enrichment](#identity-enrichment). |
@@ -101,6 +102,36 @@ Each entry in `ForwardedPaths` or `DeniedPaths` is a literal path rule.
 | `RefreshTokenFamilyLifetime` | `TimeSpan` | How long a chain of refreshed tokens can be used, counted from the original `client_credentials` grant. Refreshing never extends it. Must be greater than zero. Defaults to `30.00:00:00` (30 days). |
 
 ---
+
+## Serving people without an organization
+
+A person who signed in but belongs to no organization yet is refused everywhere that needs a tenant, with the
+`no-organization` page. A service that has to serve exactly that person - the lobby where an invited person sets up their
+account before joining - sets `Tenantless`:
+
+```json
+{
+  "Cratis": {
+    "AuthProxy": {
+      "Services": {
+        "application": { "Backend": { "BaseUrl": "http://app:8080/" }, "Default": true },
+        "lobby": {
+          "Backend": { "BaseUrl": "http://ante:8080/" },
+          "Frontend": { "BaseUrl": "http://ante:8080/" },
+          "PathPrefix": "/lobby",
+          "Tenantless": true
+        }
+      }
+    }
+  }
+}
+```
+
+A request routed to a tenantless service still needs a session, and the service gets the caller's identity headers. It
+resolves no tenant, is never sent to tenant selection or refused for having none, and forwards no `Tenant-ID`, even when the
+person has chosen an organization. The service is never asked `/.cratis/me`, because identity details are resolved per
+tenant. It must be reached through its own `Hosts` or `PathPrefix` and must not be the `Default` service, so a tenantless
+request cannot reach the application's routes; AuthProxy refuses to start otherwise.
 
 ## Routing
 

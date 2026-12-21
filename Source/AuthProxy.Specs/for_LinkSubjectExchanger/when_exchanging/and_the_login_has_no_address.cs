@@ -26,6 +26,7 @@ public class and_the_login_has_no_address : Specification
         _principal = new(new ClaimsIdentity([new Claim("sub", "subject-1")], "github"));
         _properties = new();
         _properties.Items[LinkMiddleware.LinkTokenPropertyKey] = "one-time-token";
+        _properties.WithConfirmingAccount();
     }
 
     async Task Because() => await _exchanger.Exchange(_principal, _properties, "github");

@@ -11,6 +11,7 @@ public class a_session_coordinator : Specification
     protected OnBehalfConfiguration _configuration;
     protected ManualTime _time;
     protected OnBehalfSessionLedger _ledger;
+    protected IOnBehalfSessionEnds _ends;
     protected OnBehalfSessionProtector _protector;
     protected IOnBehalfGrants _grants;
     protected IOnBehalfSessionNotifier _notifier;
@@ -24,6 +25,7 @@ public class a_session_coordinator : Specification
         _configuration = new();
         _time = new(_start);
         _ledger = new(_time);
+        _ends = CreateStore();
         _protector = new(new EphemeralDataProtectionProvider());
         _grants = Substitute.For<IOnBehalfGrants>();
         _grants.Check(Arg.Any<OnBehalfSession>(), Arg.Any<ClientPrincipal>(), Arg.Any<CancellationToken>())
@@ -39,10 +41,13 @@ public class a_session_coordinator : Specification
             _notifier,
             new OnBehalfAttestations(_configuration.Monitor, _time),
             _ledger,
+            _ends,
             Substitute.For<ILogger<OnBehalfSessions>>());
 
         _context = new DefaultHttpContext { User = Sessions.ActorPrincipal() };
     }
+
+    protected virtual IOnBehalfSessionEnds CreateStore() => new LocalOnBehalfSessionEnds(_time);
 
     protected string SetCookie => _context.Response.Headers.SetCookie.ToString();
 

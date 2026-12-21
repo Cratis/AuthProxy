@@ -26,6 +26,7 @@ public class and_the_actor_has_selected_a_rehearsal : a_session_coordinator
             _notifier,
             new OnBehalfAttestations(_configuration.Monitor, _time),
             _ledger,
+            _ends,
             Substitute.For<ILogger<OnBehalfSessions>>(),
             rehearsalCookies,
             Rehearsals.given.selection_lock.For(_configuration.Monitor, _time));
