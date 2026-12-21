@@ -130,29 +130,6 @@ public class ClientCredentialsServiceResolver(
 
     static bool IsHttp(Uri uri) => uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps;
 
-    IEnumerable<ConfiguredClientCredentialsService> GetConfiguredServices()
-    {
-        foreach (var (name, service) in config.CurrentValue.Services)
-        {
-            if (service.Backend is null || service.ClientCredentials is null)
-            {
-                continue;
-            }
-
-            var routePrefix = NormalizeRoutePrefix(service.ClientCredentials.RoutePrefix);
-            var verificationUri = CreateVerificationUri(service.Backend.BaseUrl, service.ClientCredentials.VerificationPath);
-            if (verificationUri is null)
-            {
-                continue;
-            }
-
-            yield return new ConfiguredClientCredentialsService(name, routePrefix, verificationUri)
-            {
-                RefreshTokenFamilyLifetime = service.ClientCredentials.RefreshTokenFamilyLifetime,
-            };
-        }
-    }
-
     static bool AcceptTokenRequest(ConfiguredClientCredentialsService resolved, out ConfiguredClientCredentialsService service, out string errorDescription)
     {
         service = resolved;
@@ -178,6 +155,35 @@ public class ClientCredentialsServiceResolver(
             : requestedService;
     }
 
+    static ConfiguredClientCredentialsService? SelectCandidate(ConfiguredClientCredentialsService[] candidates, string? requestedService)
+    {
+        if (!string.IsNullOrWhiteSpace(requestedService)) return FindByName(candidates, requestedService);
+        return candidates.Length == 1 ? candidates[0] : null;
+    }
+
+    IEnumerable<ConfiguredClientCredentialsService> GetConfiguredServices()
+    {
+        foreach (var (name, service) in config.CurrentValue.Services)
+        {
+            if (service.Backend is null || service.ClientCredentials is null)
+            {
+                continue;
+            }
+
+            var routePrefix = NormalizeRoutePrefix(service.ClientCredentials.RoutePrefix);
+            var verificationUri = CreateVerificationUri(service.Backend.BaseUrl, service.ClientCredentials.VerificationPath);
+            if (verificationUri is null)
+            {
+                continue;
+            }
+
+            yield return new ConfiguredClientCredentialsService(name, routePrefix, verificationUri)
+            {
+                RefreshTokenFamilyLifetime = service.ClientCredentials.RefreshTokenFamilyLifetime,
+            };
+        }
+    }
+
     bool TryResolveCandidate(HttpRequest request, out ConfiguredClientCredentialsService service)
     {
         var candidates = GetConfiguredServices()
@@ -188,11 +194,5 @@ public class ClientCredentialsServiceResolver(
         var resolved = SelectCandidate(candidates, requestedService);
         service = resolved!;
         return resolved is not null;
-    }
-
-    static ConfiguredClientCredentialsService? SelectCandidate(ConfiguredClientCredentialsService[] candidates, string? requestedService)
-    {
-        if (!string.IsNullOrWhiteSpace(requestedService)) return FindByName(candidates, requestedService);
-        return candidates.Length == 1 ? candidates[0] : null;
     }
 }
