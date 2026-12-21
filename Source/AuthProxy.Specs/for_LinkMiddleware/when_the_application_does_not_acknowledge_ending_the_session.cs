@@ -21,7 +21,8 @@ public class when_the_application_does_not_acknowledge_ending_the_session : Spec
         var ct = TestContext.Current.CancellationToken;
         var host = new LinkRoundTripHost { AcknowledgeEnd = false };
         using var backchannel = new HttpClient(new LinkRoundTripHost.ProviderBackchannel());
-        await using var app = host.CreateApplication(backchannel);
+        using var exchange = new LinkRoundTripHost.ApplicationExchange(Sessions.ActorSubject);
+        await using var app = host.CreateApplication(backchannel, exchange);
         await app.StartAsync(ct);
 
         var cookies = new CookieContainerHandler { InnerHandler = app.GetTestServer().CreateHandler() };

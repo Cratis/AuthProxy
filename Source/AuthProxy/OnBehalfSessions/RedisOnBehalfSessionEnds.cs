@@ -28,8 +28,7 @@ internal sealed class RedisOnBehalfSessionEnds(
     IOptionsMonitor<C.AuthProxy>? monitor = null,
     int pendingLimit = OnBehalfEndRetryPolicy.SharedPendingLimit) : IOnBehalfSessionEnds, IDisposable
 {
-    // Line endings inside the Lua scripts do not matter to Redis.
-#pragma warning disable MA0136 // Raw String contains an implicit end of line character
+#pragma warning disable MA0136 // Raw String contains an implicit end of line character; line endings inside the Lua scripts do not matter to Redis.
 
     const string PrunePendingScript = """
         local function prune(pending, expiry, now)
@@ -42,8 +41,10 @@ internal sealed class RedisOnBehalfSessionEnds(
 
         """;
 
-    // Negative markers encode -(reason + 1) until the application acknowledges the notification.
-    // A positive marker with a pending payload may have been written by v3.2.0 before acknowledgements were tracked.
+    /// <summary>
+    /// Negative markers encode -(reason + 1) until the application acknowledges the notification.
+    /// A positive marker with a pending payload may have been written by v3.2.0 before acknowledgements were tracked.
+    /// </summary>
     const string RecordScript = PrunePendingScript + """
         prune(KEYS[3], KEYS[4], ARGV[7])
         local marker = redis.call('GET', KEYS[1])

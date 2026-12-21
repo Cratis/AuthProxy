@@ -152,6 +152,9 @@ public sealed class OnBehalfSessions(
         && string.Equals(value, value.Trim(), StringComparison.Ordinal)
         && !value.Any(char.IsControl);
 
+    static bool IsLinkEnd(HttpContext context, OnBehalfSessionEndReason reason) =>
+        reason == OnBehalfSessionEndReason.IdentityFlowStarted && context.Request.Path.StartsWithSegments(WellKnownPaths.Link);
+
     string? PinnedRehearsal(HttpContext context) =>
         selectionLock?.IsOpen == true ? rehearsalCookies?.ReadRehearsal(context, out _) : null;
 
@@ -202,7 +205,7 @@ public sealed class OnBehalfSessions(
         {
             try
             {
-                grant = await Recheck(session, actor!, settings).WaitAsync(context.RequestAborted);
+                grant = await Recheck(session, actor, settings).WaitAsync(context.RequestAborted);
             }
             catch (OperationCanceledException)
             {
@@ -424,9 +427,6 @@ public sealed class OnBehalfSessions(
             ? OnBehalfEndStatus.Ended
             : OnBehalfEndStatus.EndedWithoutNotification;
     }
-
-    static bool IsLinkEnd(HttpContext context, OnBehalfSessionEndReason reason) =>
-        reason == OnBehalfSessionEndReason.IdentityFlowStarted && context.Request.Path.StartsWithSegments(WellKnownPaths.Link);
 
     Task<bool> WasEndAcknowledged(OnBehalfSession session, OnBehalfSessionEndReason reason, DateTimeOffset endedAt, OnBehalfEndRecordStatus recorded) =>
         recorded switch
