@@ -12,7 +12,7 @@ using Microsoft.AspNetCore.Hosting;
 namespace Cratis.AuthProxy.Links.for_LinkCallbackCompletion.when_the_exchange_fails;
 
 /// <summary>
-/// The exchange fails for six distinct causes, and the browser must not be able to tell them apart. Driving
+/// The exchange fails for seven distinct causes, and the browser must not be able to tell them apart. Driving
 /// the real <see cref="LinkSubjectExchanger"/> through every one of them and comparing the complete answers —
 /// status, every response header, the body, and whether the response was handled — is what makes that a
 /// property of the system rather than of one spec's mock.
@@ -39,6 +39,9 @@ public class and_the_failure_mode_varies : Specification
         // The one-time link token never made it through the challenge properties.
         _answers.Add(await Answer(Configured(), WithSubject(), WithoutToken(), Responds(HttpStatusCode.OK)));
 
+        // The link was started without a confirming account — the application is never contacted.
+        _answers.Add(await Answer(Configured(), WithSubject(), WithoutConfirmingAccount(), Responds(HttpStatusCode.OK)));
+
         // A canonical provider whose configured subject claim the principal does not carry.
         _answers.Add(await Answer(Canonical(), WithSubject(), WithToken(), Responds(HttpStatusCode.OK)));
 
@@ -52,7 +55,7 @@ public class and_the_failure_mode_varies : Specification
         _answers.Add(await Answer(Configured(), WithSubject(), WithToken(), Responds(HttpStatusCode.InternalServerError)));
     }
 
-    [Fact] void should_answer_every_failure_mode() => _answers.Count.ShouldEqual(6);
+    [Fact] void should_answer_every_failure_mode() => _answers.Count.ShouldEqual(7);
     [Fact] void should_answer_every_failure_mode_identically() => _answers.Distinct(StringComparer.Ordinal).Count().ShouldEqual(1);
     [Fact] void should_answer_every_failure_mode_with_a_non_success_status() =>
         _answers.Where(_ => !_.StartsWith($"{StatusCodes.Status403Forbidden}|", StringComparison.Ordinal)).ShouldBeEmpty();
@@ -102,6 +105,13 @@ public class and_the_failure_mode_varies : Specification
     "github"));
 
     static AuthenticationProperties WithToken()
+    {
+        var properties = WithoutToken();
+        properties.Items[LinkMiddleware.LinkTokenPropertyKey] = LinkToken;
+        return properties.WithConfirmingAccount();
+    }
+
+    static AuthenticationProperties WithoutConfirmingAccount()
     {
         var properties = WithoutToken();
         properties.Items[LinkMiddleware.LinkTokenPropertyKey] = LinkToken;

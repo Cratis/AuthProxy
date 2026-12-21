@@ -11,6 +11,9 @@ internal static partial class LinkSubjectExchangerLogging
     [LoggerMessage(LogLevel.Warning, "Link exchange is missing the one-time link token - skipping link exchange")]
     internal static partial void LinkTokenMissing(this ILogger logger);
 
+    [LoggerMessage(LogLevel.Warning, "Link exchange refused: the link was started without a confirming account and must be restarted")]
+    internal static partial void LinkConfirmingAccountMissing(this ILogger logger);
+
     [LoggerMessage(LogLevel.Warning, "Link exchange could not resolve a subject from the authenticated identity")]
     internal static partial void LinkSubjectMissing(this ILogger logger);
 
