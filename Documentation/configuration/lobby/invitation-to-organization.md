@@ -83,6 +83,7 @@ is the Lobby's scope, which no selected organization ever names.
 | `TenantClaim` | `string` | Claim in the invite token that contains the tenant ID observed for routing. Equality with the resolved tenant does not identify the invitation issuer. |
 | `MatchingTenantInvitationDestination` | `InvitationCompletionDestination` | Destination for matching tenant values. `ReturnUrl` is the default; use `Lobby` to select `Lobby.Frontend.BaseUrl`. |
 | `EmailClaim` | `string` | Claim in the invite token that contains the invited email. Required by the signed protocol. |
+| `LandingDestinationClaim` | `string` | Optional claim in the invite token that names a same-site relative path (plain printable ASCII, no percent-encoding, no fragment, not under `/invite` or `/.cratis`) to land on after a successful completion instead of the return URL. The Lobby still takes precedence. Empty (default) disables it. See [Landing destination](index.md#landing-destination). |
 | `RequireVerifiedEmail` | `bool` | Defaults to `false`. When `true`, the account that accepts the invitation must prove ownership of the invited address (see [Binding the invitation to its recipient](#binding-the-invitation-to-its-recipient)). Requires `EmailClaim`. |
 | `Attestation.Issuer` | `string` | Exact issuer the invitation authority validates. |
 | `Attestation.Audience` | `string` | Exact invitation-authority audience. |

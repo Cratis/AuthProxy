@@ -130,6 +130,15 @@ public sealed class InvitationLifecycle
     internal bool TryResolveLobbyRedirect(HttpContext context, string inviteToken, out string lobbyRedirectUrl) =>
         _completion.TryResolveLobbyRedirect(context, inviteToken, out lobbyRedirectUrl);
 
+    /// <summary>
+    /// Resolves the safe landing destination the invitation token names.
+    /// </summary>
+    /// <param name="inviteToken">The invitation capability.</param>
+    /// <param name="landingDestination">The same-site relative landing destination when one applies.</param>
+    /// <returns><see langword="true"/> when a landing destination applies; otherwise <see langword="false"/>.</returns>
+    internal bool TryResolveLandingDestination(string inviteToken, out string landingDestination) =>
+        _completion.TryResolveLandingDestination(inviteToken, out landingDestination);
+
     static bool IsStagingConfigured([NotNullWhen(true)] C.Invite? invite, string inviteToken) =>
         invite is not null
         && inviteToken.Length <= InviteCompletion.MaximumAttestedInvitationTokenLength
