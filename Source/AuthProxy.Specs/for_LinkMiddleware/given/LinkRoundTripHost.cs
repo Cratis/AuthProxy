@@ -96,6 +96,7 @@ public sealed class LinkRoundTripHost(bool canonical = false)
     /// <param name="linkToken">The token issued for this flow.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The callback path to request with the same browser.</returns>
+    /// <exception cref="InvalidOperationException">The link confirmation did not challenge the provider.</exception>
     public static async Task<string> BeginLinkCallback(HttpClient browser, string linkToken, CancellationToken cancellationToken)
     {
         using var challenge = await ConfirmLink(browser, linkToken, cancellationToken);

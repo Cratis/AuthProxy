@@ -57,7 +57,7 @@ public class when_logging_a_remote_authentication_failure : Specification
 
         await RemoteAuthenticationFailureHandler.HandleRemoteFailure(failure);
 
-        logger.Entries.Any(entry => entry.Exception is not null
+        logger.Entries.Exists(entry => entry.Exception is not null
             || new[] { entry.Text }.Concat(entry.Fields.Select(field => field.Value?.ToString() ?? string.Empty))
                 .Any(value => value.Contains("provider-detail", StringComparison.Ordinal)
                     || value.Contains(ProviderEmail, StringComparison.Ordinal))).ShouldBeFalse();

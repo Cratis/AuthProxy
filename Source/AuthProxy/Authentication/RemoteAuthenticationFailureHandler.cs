@@ -21,6 +21,15 @@ namespace Cratis.AuthProxy.Authentication;
 /// </remarks>
 public static class RemoteAuthenticationFailureHandler
 {
+    static readonly HashSet<string> _knownProtocolErrors = new(StringComparer.Ordinal)
+    {
+        "access_denied", "invalid_request", "unauthorized_client", "unsupported_response_type", "invalid_scope",
+        "server_error", "temporarily_unavailable", "invalid_client", "invalid_grant", "unsupported_grant_type",
+        "login_required", "consent_required", "interaction_required", "account_selection_required",
+        "invalid_request_uri", "invalid_request_object", "request_not_supported", "request_uri_not_supported",
+        "registration_not_supported"
+    };
+
     /// <summary>
     /// Handles a failed remote authentication round-trip (correlation failure, invalid state, provider
     /// error) by clearing the handshake cookies and redirecting to provider selection.
@@ -114,16 +123,16 @@ public static class RemoteAuthenticationFailureHandler
         context.HandleResponse();
     }
 
-    // ASP.NET Core sets Data["error"] on OAuth and OpenID Connect protocol exceptions. Only known codes are safe to log.
+    /// <summary>
+    /// Gets a bounded reason code for a remote failure. ASP.NET Core sets <c language="csharp">Data["error"]</c> on OAuth and OpenID Connect
+    /// protocol failures; only known protocol error codes are returned, never provider-supplied text.
+    /// </summary>
+    /// <param name="failure">The failure, if any.</param>
+    /// <returns>The protocol error code, the failure type name, or <c language="text">other</c>.</returns>
     static string GetReasonCode(Exception? failure) => failure?.Data["error"] switch
     {
         null => failure?.GetType().Name ?? "other",
-        string error when error is
-            "access_denied" or "invalid_request" or "unauthorized_client" or "unsupported_response_type" or
-            "invalid_scope" or "server_error" or "temporarily_unavailable" or "invalid_client" or "invalid_grant" or
-            "unsupported_grant_type" or "login_required" or "consent_required" or "interaction_required" or
-            "account_selection_required" or "invalid_request_uri" or "invalid_request_object" or
-            "request_not_supported" or "request_uri_not_supported" or "registration_not_supported" => error,
+        string error when _knownProtocolErrors.Contains(error) => error,
         _ => "other"
     };
 
