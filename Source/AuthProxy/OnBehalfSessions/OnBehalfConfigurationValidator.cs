@@ -38,6 +38,7 @@ sealed class OnBehalfConfigurationValidator : IValidateOptions<C.AuthProxy>
         ValidatePermittedServices(options, onBehalf, failures);
         ValidateIdentityVerification(options, onBehalf, failures);
         ValidateBounds(onBehalf, failures);
+        ValidateSessionStore(onBehalf, failures);
 
         if (!onBehalf.ActorAuthorization.HasRequirements
             || onBehalf.ActorAuthorization.RequiredClaims.Any(_ => string.IsNullOrWhiteSpace(_.Claim)))
@@ -115,6 +116,41 @@ sealed class OnBehalfConfigurationValidator : IValidateOptions<C.AuthProxy>
             failures.Add($"{Section}.Timeout must be between one and sixty seconds.");
         }
     }
+
+    static void ValidateSessionStore(C.OnBehalf onBehalf, List<string> failures)
+    {
+        switch (onBehalf.SessionStore)
+        {
+            case C.OnBehalfSessionStore.Local:
+                if (onBehalf.Redis is not null)
+                {
+                    failures.Add($"{Section}.Redis is set while {Section}.SessionStore is Local; set SessionStore to Redis or remove the section.");
+                }
+
+                break;
+            case C.OnBehalfSessionStore.Redis:
+                ValidateRedis(onBehalf.Redis, failures);
+                break;
+            default:
+                failures.Add($"{Section}.SessionStore must be Local or Redis.");
+                break;
+        }
+    }
+
+    static void ValidateRedis(C.OnBehalfRedis? redis, List<string> failures)
+    {
+        if (string.IsNullOrWhiteSpace(redis?.ConnectionString))
+        {
+            failures.Add($"{Section}.SessionStore Redis requires {Section}.Redis.ConnectionString.");
+        }
+
+        if (redis is not null && !ValidKeyPrefix(redis.KeyPrefix))
+        {
+            failures.Add($"{Section}.Redis.KeyPrefix must be bounded printable ASCII without braces.");
+        }
+    }
+
+    static bool ValidKeyPrefix(string key) => key.Length is >= 1 and <= 128 && key.All(character => character is >= '!' and <= '~' and not '{' and not '}');
 
     static void ValidateAttestation(C.OnBehalfAttestation? attestation, List<string> failures)
     {

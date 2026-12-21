@@ -56,5 +56,9 @@ public class when_initiating_a_link : given.a_link_page_context
             "github",
             Arg.Is<AuthenticationProperties>(properties => properties.Items[LinkMiddleware.LinkSchemePropertyKey] == "github"));
 
+    [Fact] void should_not_expire_any_cookies() => _context.Response.Headers.SetCookie.Count.ShouldEqual(0);
+
+    [Fact] void should_not_report_an_ended_session() => _context.Response.Headers.ContainsKey(Headers.OnBehalfEnded).ShouldBeFalse();
+
     [Fact] void should_not_call_next() => _nextCalled.ShouldBeFalse();
 }

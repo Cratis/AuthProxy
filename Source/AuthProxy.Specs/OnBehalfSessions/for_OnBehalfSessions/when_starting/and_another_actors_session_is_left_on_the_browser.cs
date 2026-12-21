@@ -24,6 +24,6 @@ public class and_another_actors_session_is_left_on_the_browser : a_session_coord
     async Task Because() => _result = await _sessions.Start(_context, new(Sessions.Tenant, Sessions.Subject, Sessions.Issue));
 
     [Fact] void should_start() => _result.Status.ShouldEqual(OnBehalfStartStatus.Started);
-    [Fact] void should_end_the_leftover_session() => _ledger.HasEnded(_leftover.SessionId, out _).ShouldBeTrue();
+    [Fact] async Task should_end_the_leftover_session() => (await _ends.Find(_leftover.SessionId, CancellationToken.None)).Reason.ShouldEqual(OnBehalfSessionEndReason.ActorChanged);
     [Fact] void should_tell_the_application_the_leftover_session_ended() => _notifier.Received(1).Ended(_leftover, OnBehalfSessionEndReason.ActorChanged, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
 }

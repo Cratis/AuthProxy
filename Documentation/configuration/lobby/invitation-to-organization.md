@@ -34,6 +34,15 @@ destination let the user continue directly into the application instead of being
 If the tenant values differ, or AuthProxy cannot observe both values, the invitation selects Lobby when its frontend
 is configured. The matching-tenant enum does not change those rows of the shared routing matrix.
 
+## Signed-in people and other organizations
+
+Staging (step 2) and completion (step 6) are refused only when the request itself addresses another tenant: through
+its host, sub-host or route, or through the deployment's fixed tenant. The organization a signed-in person has
+selected, a tenant from their own claims and a default tenant say who is asking, not where the invitation leads, so
+they never refuse an invitation. A person who already belongs to one organization can open an invitation to another
+without signing out first. With the attested exchange this matters even more, because the invitation's tenant claim
+is the Lobby's scope, which no selected organization ever names.
+
 ## Configuration
 
 ```json

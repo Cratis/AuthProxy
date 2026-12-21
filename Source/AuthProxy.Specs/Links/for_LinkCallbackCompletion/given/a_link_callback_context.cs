@@ -115,6 +115,7 @@ public class a_link_callback_context : Specification
         _properties = new AuthenticationProperties { RedirectUri = RecordedReturnUrl };
         _properties.Items[LinkMiddleware.LinkModePropertyKey] = "true";
         _properties.Items[LinkMiddleware.LinkTokenPropertyKey] = LinkToken;
+        _properties.WithConfirmingAccount();
         if (RecordedScheme is not null)
         {
             _properties.Items[LinkMiddleware.LinkSchemePropertyKey] = RecordedScheme;
