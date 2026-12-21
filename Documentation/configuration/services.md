@@ -988,7 +988,7 @@ Without `RoleAuthorities` nothing changes: the forwarded roles are exactly the s
 | `Url` | `string` | — | The absolute address AuthProxy asks with `GET`. Must be HTTPS, except for a loopback address or under the `LocalDevelopment` profile. No credentials or fragment. |
 | `IdentityVerification` | `BestEffort` \| `Required` | `BestEffort` | What the answer is worth. See [What an answer does](#what-an-answer-does). |
 | `Timeout` | `TimeSpan` | `00:00:10` | How long to wait for the answer. Zero or negative leaves the wait unbounded. |
-| `ForwardedIdentity` | `ForwardedIdentitySigning` | `null` | Signs the call with the authority's own settings, as [forwarded identity signing](forwarded-identity-signing.md) describes for a service. The authority never borrows the service's settings, and AuthProxy refuses to start when it reuses the secret of a service. Leave unset to send the call unsigned. |
+| `ForwardedIdentity` | `ForwardedIdentitySigning` | `null` | Signs the call with the authority's own settings, as [forwarded identity signing](forwarded-identity-signing.md) describes for a service. The authority never borrows a service's or tenant selection's signing material or v2 key ID. Two authorities can share either only if they have the same audience, key ID and normalized destination. Leave unset to send the call unsigned. |
 
 AuthProxy validates every authority at startup and refuses to start with a relative or credential-carrying
 address, plain HTTP to another host outside local development, a duplicate or unusable name, or unusable signing

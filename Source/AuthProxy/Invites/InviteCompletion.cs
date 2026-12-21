@@ -104,6 +104,26 @@ class InviteCompletion(
         return true;
     }
 
+    /// <inheritdoc/>
+    public bool TryResolveLandingDestination(string inviteToken, out string landingDestination)
+    {
+        landingDestination = string.Empty;
+        var claim = config.CurrentValue.Invite?.LandingDestinationClaim;
+        if (string.IsNullOrWhiteSpace(claim) || !TryGetSingleTokenClaim(inviteToken, claim, out var value))
+        {
+            return false;
+        }
+
+        if (!InvitationLandingDestination.IsAllowed(value))
+        {
+            logger.InvitationLandingDestinationRefused();
+            return false;
+        }
+
+        landingDestination = value;
+        return true;
+    }
+
     /// <summary>
     /// Determines whether every tenant the request addresses matches the tenant the invitation names.
     /// </summary>

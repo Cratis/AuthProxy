@@ -11,6 +11,7 @@ using Cratis.AuthProxy.ForwardedIdentity;
 using Cratis.AuthProxy.OnBehalfSessions;
 using Cratis.AuthProxy.Telemetry;
 using Cratis.Json;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using C = Cratis.AuthProxy.Configuration;
@@ -30,6 +31,7 @@ namespace Cratis.AuthProxy.Identity;
 /// <param name="authorizationCache">The tamper-proof record of a previously resolved authorization.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="signer">The per-flow forwarded-identity signer.</param>
+/// <param name="distributedCache">The cache holding the replica-shared identity epoch.</param>
 /// <remarks>
 /// What each service's answer is worth is a per-service setting — see
 /// <see cref="C.IdentityVerificationMode"/>. Under <see cref="C.IdentityVerificationMode.BestEffort"/> only
@@ -44,7 +46,8 @@ public class IdentityDetailsResolver(
     IMemoryCache memoryCache,
     IIdentityAuthorizationCache authorizationCache,
     ILogger<IdentityDetailsResolver> logger,
-    IForwardedIdentitySigner signer) : IIdentityDetailsResolver
+    IForwardedIdentitySigner signer,
+    IDistributedCache distributedCache) : IIdentityDetailsResolver
 {
     /// <summary>
     /// The longest encoded value the readable identity cookie is allowed to carry. Browsers refuse a cookie
@@ -57,11 +60,6 @@ public class IdentityDetailsResolver(
     const string CacheKeyPurpose = "IdentityDetails";
 
     /// <summary>
-    /// The purpose the per-account generation of remembered results is kept under.
-    /// </summary>
-    const string EpochKeyPurpose = "IdentityEpoch";
-
-    /// <summary>
     /// The purpose the roles a caller's role sources added are remembered under.
     /// </summary>
     const string RolesKeyPurpose = "ServiceRoles";
@@ -70,12 +68,6 @@ public class IdentityDetailsResolver(
     /// The label a denial is logged under when the request never reached a service to be refused by one.
     /// </summary>
     const string ResolutionQueueLabel = "identity-resolution";
-
-    /// <summary>
-    /// How long a generation is kept after it was last read. It has to outlive everything remembered under the
-    /// previous generation, or a lapsed generation would bring such an entry back.
-    /// </summary>
-    static readonly TimeSpan _epochLifetime = TimeSpan.FromDays(1);
 
     static readonly JsonSerializerOptions _cookieSerializerOptions = new()
     {
@@ -88,6 +80,35 @@ public class IdentityDetailsResolver(
     readonly IdentityEndpointCaller _endpointCaller = new(httpClientFactory, logger, signer);
     readonly RoleAuthorityAsker _roleAuthorities = new(new IdentityEndpointCaller(httpClientFactory, logger, signer), logger);
     readonly ServiceRolesCache _rolesCache = new(memoryCache);
+    readonly IdentityEpochStore _epochs = new(distributedCache, memoryCache, logger);
+
+    /// <summary>Initializes a resolver using an in-memory epoch store for standalone callers.</summary>
+    /// <param name="config">The auth proxy configuration.</param>
+    /// <param name="httpClientFactory">The HTTP client factory.</param>
+    /// <param name="principalEnrichers">Enrichers that augment the principal before it is sent to the identity endpoint.</param>
+    /// <param name="memoryCache">The memory cache used to deduplicate concurrent identity resolutions.</param>
+    /// <param name="authorizationCache">The tamper-proof record of a previously resolved authorization.</param>
+    /// <param name="logger">The logger.</param>
+    /// <param name="signer">The per-flow forwarded-identity signer.</param>
+    public IdentityDetailsResolver(
+        IOptionsMonitor<C.AuthProxy> config,
+        IHttpClientFactory httpClientFactory,
+        IEnumerable<IIdentityDetailsPrincipalEnricher> principalEnrichers,
+        IMemoryCache memoryCache,
+        IIdentityAuthorizationCache authorizationCache,
+        ILogger<IdentityDetailsResolver> logger,
+        IForwardedIdentitySigner signer)
+        : this(
+            config,
+            httpClientFactory,
+            principalEnrichers,
+            memoryCache,
+            authorizationCache,
+            logger,
+            signer,
+            new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions())))
+    {
+    }
 
     /// <inheritdoc/>
     public async Task<IdentityProviderResult> Resolve(HttpContext context, ClientPrincipal principal, string tenantId)
@@ -125,7 +146,7 @@ public class IdentityDetailsResolver(
         // instead: nothing stored under the old one is ever asked for again, in any tenant.
         if (IdentityAccountBinding.TryCreate(principal, config.CurrentValue.Authentication.TotalProviderCount, out var account))
         {
-            memoryCache.Set(EpochKey(account), Guid.NewGuid().ToString("N"), new MemoryCacheEntryOptions { SlidingExpiration = _epochLifetime });
+            _epochs.Rotate(account);
         }
     }
 
@@ -139,7 +160,7 @@ public class IdentityDetailsResolver(
     /// <returns>The identity provider result.</returns>
     internal async Task<IdentityProviderResult> ResolveIdentity(HttpContext context, ClientPrincipal principal, string tenantId, Activity? activity = null)
     {
-        var state = BeginResolution(context, principal, tenantId, activity);
+        var state = await BeginResolution(context, principal, tenantId, activity);
 
         if (SealedRecordAdmits(state))
         {
@@ -153,8 +174,8 @@ public class IdentityDetailsResolver(
         }
 
         SemaphoreSlim? ownedSemaphore = null;
-        var semaphore = state.CacheKey is not null
-            ? _resolverLocks.GetOrAdd(state.CacheKey, _ => new SemaphoreSlim(1, 1))
+        var semaphore = state.LockKey is not null
+            ? _resolverLocks.GetOrAdd(state.LockKey, _ => new SemaphoreSlim(1, 1))
             : ownedSemaphore = new SemaphoreSlim(1, 1);
 
         // The wait for a turn has to be bounded by the same two things the call itself is bounded by: the
@@ -245,9 +266,6 @@ public class IdentityDetailsResolver(
             ExpireIdentityCookie(context);
         }
     }
-
-    static IdentityAccountTenantKey EpochKey(IdentityAccountBinding account) =>
-        IdentityAccountTenantKey.Create(EpochKeyPurpose, account, string.Empty);
 
     /// <summary>
     /// Expires the readable identity cookie so a refused caller stops carrying an authorized-looking one.
@@ -502,7 +520,7 @@ public class IdentityDetailsResolver(
         return null;
     }
 
-    ResolutionState BeginResolution(HttpContext context, ClientPrincipal principal, string tenantId, Activity? activity)
+    async Task<ResolutionState> BeginResolution(HttpContext context, ClientPrincipal principal, string tenantId, Activity? activity)
     {
         // When a pending invite is in-flight the cookie and memory caches must be bypassed so that
         // the enriched principal (which carries the invite claims jti/invite_type) is always sent to
@@ -526,8 +544,9 @@ public class IdentityDetailsResolver(
 
         // A remembered result proves only the Required service set it was produced under. A mode change
         // must ask the newly Required services, never seal an earlier BestEffort admission as verification.
-        var epoch = hasReusableBinding && onBehalf is null ? EpochOf(account) : string.Empty;
-        var cachePurpose = CacheKeyPurpose + epoch + JsonSerializer.Serialize(requiredServices);
+        var epoch = hasReusableBinding && onBehalf is null ? await _epochs.Read(account, context.RequestAborted) : null;
+        context.Features.Set(epoch);
+        var cachePurpose = CacheKeyPurpose + epoch?.Value + JsonSerializer.Serialize(requiredServices);
 
         return new ResolutionState
         {
@@ -535,20 +554,18 @@ public class IdentityDetailsResolver(
             Principal = principal,
             TenantId = tenantId,
             Config = current,
-            CacheKey = hasReusableBinding ? IdentityAccountTenantKey.Create(cachePurpose, account, tenantId) : null,
+            LockKey = hasReusableBinding ? IdentityAccountTenantKey.Create(CacheKeyPurpose, account, tenantId) : null,
+            CacheKey = epoch is not null ? IdentityAccountTenantKey.Create(cachePurpose, account, tenantId) : null,
             LogIdentifier = hasReusableBinding ? account.GetLogIdentifier() : "invalid-canonical-account",
             HasPendingInvite = hasPendingInvite,
             MayReuseResult = !hasPendingInvite && onBehalf is null && session.IdentityResultCacheDuration > TimeSpan.Zero,
             OnBehalf = onBehalf,
             RequiredServices = requiredServices,
             RoleServices = RoleServices(current, onBehalf),
-            RolesKey = hasReusableBinding && onBehalf is null ? IdentityAccountTenantKey.Create(RolesKeyPurpose + epoch, account, tenantId) : null,
+            RolesKey = epoch is not null ? IdentityAccountTenantKey.Create(RolesKeyPurpose + epoch.Value, account, tenantId) : null,
             Activity = activity
         };
     }
-
-    string EpochOf(IdentityAccountBinding account) =>
-        memoryCache.TryGetValue(EpochKey(account), out string? epoch) && epoch is not null ? epoch : string.Empty;
 
     bool SealedRecordAdmits(ResolutionState state)
     {
@@ -558,7 +575,7 @@ public class IdentityDetailsResolver(
         // is an authorization decision a deployment must be able to switch the memory off and have it
         // actually be off. A zero re-validation interval is documented as "no bound", and honoring that
         // literally means nothing may be sealed — so nothing may be believed either.
-        var mayReuseRecord = !state.HasPendingInvite
+        var mayReuseRecord = state.CacheKey is not null && !state.HasPendingInvite
             && (!state.VerificationRequired || session.IdentityRevalidationInterval > TimeSpan.Zero);
 
         // Skipping the identity endpoints means skipping the authorization answer they carry, so what
@@ -752,13 +769,16 @@ public class IdentityDetailsResolver(
         // that is allowed to skip this resolution next time. They are written together so the authorized
         // outcome and the proof of it can never drift apart. The roles the role sources added go into neither: the
         // readable cookie carries the session's own roles only, and the sealed record carries a digest of the others.
-        if (roles.Digest is null)
+        if (state.CacheKey is not null)
         {
-            authorizationCache.Record(context, state.Principal, state.TenantId, verifiedRequiredServices);
-        }
-        else
-        {
-            authorizationCache.Record(context, state.Principal, state.TenantId, verifiedRequiredServices, roles.Digest);
+            if (roles.Digest is null)
+            {
+                authorizationCache.Record(context, state.Principal, state.TenantId, verifiedRequiredServices);
+            }
+            else
+            {
+                authorizationCache.Record(context, state.Principal, state.TenantId, verifiedRequiredServices, roles.Digest);
+            }
         }
 
         if (!state.Session.EmitIdentityDetailsCookie)
@@ -811,7 +831,10 @@ public class IdentityDetailsResolver(
         /// <summary>Gets the configuration snapshot the request is resolved against.</summary>
         public required C.AuthProxy Config { get; init; }
 
-        /// <summary>Gets the in-memory result key for this caller, when there is one.</summary>
+        /// <summary>Gets the per-account lock key, which does not change on rotation.</summary>
+        public required IdentityAccountTenantKey? LockKey { get; init; }
+
+        /// <summary>Gets the in-memory result key for this caller, when there is a known epoch.</summary>
         public required IdentityAccountTenantKey? CacheKey { get; init; }
 
         /// <summary>Gets the identifier the caller is logged under.</summary>

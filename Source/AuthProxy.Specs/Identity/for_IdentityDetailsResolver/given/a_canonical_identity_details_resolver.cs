@@ -3,6 +3,9 @@
 
 using System.Net;
 using Cratis.AuthProxy.Authentication;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Cratis.AuthProxy.Identity.for_IdentityDetailsResolver.given;
 
@@ -18,11 +21,11 @@ public class a_canonical_identity_details_resolver : Specification
     protected C.AuthProxy _configuration;
     protected IdentityDetailsResolver _resolver;
 
+    readonly IDataProtectionProvider _protection = new EphemeralDataProtectionProvider();
+
     void Establish()
     {
         _handler = new CountingIdentityHandler();
-        var clients = Substitute.For<IHttpClientFactory>();
-        clients.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(_handler, disposeHandler: false));
         _configuration = new C.AuthProxy
         {
             Services = new Dictionary<string, C.Service>
@@ -34,16 +37,28 @@ public class a_canonical_identity_details_resolver : Specification
             }
             }
         };
+        _resolver = CreateReplica(new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions())));
+    }
+
+    protected IdentityDetailsResolver CreateReplica(IDistributedCache cache, bool sealAuthorization = false)
+    {
+        var clients = Substitute.For<IHttpClientFactory>();
+        clients.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(_handler, disposeHandler: false));
         var options = Substitute.For<IOptionsMonitor<C.AuthProxy>>();
         options.CurrentValue.Returns(_ => _configuration);
-        _resolver = new IdentityDetailsResolver(
-            options,
-            clients,
-            [],
-            new MemoryCache(new MemoryCacheOptions()),
-            Substitute.For<IIdentityAuthorizationCache>(),
-            Substitute.For<ILogger<IdentityDetailsResolver>>(),
-            Substitute.For<ForwardedIdentity.IForwardedIdentitySigner>());
+        var authorization = sealAuthorization
+            ? new IdentityAuthorizationCache(_protection, options, Substitute.For<ILogger<IdentityAuthorizationCache>>())
+            : Substitute.For<IIdentityAuthorizationCache>();
+        using var services = new ServiceCollection()
+            .AddSingleton(cache)
+            .AddSingleton(options)
+            .AddSingleton(clients)
+            .AddSingleton<IMemoryCache>(new MemoryCache(new MemoryCacheOptions()))
+            .AddSingleton<IIdentityAuthorizationCache>(authorization)
+            .AddSingleton(Substitute.For<ILogger<IdentityDetailsResolver>>())
+            .AddSingleton(Substitute.For<ForwardedIdentity.IForwardedIdentitySigner>())
+            .BuildServiceProvider();
+        return ActivatorUtilities.CreateInstance<IdentityDetailsResolver>(services);
     }
 
     protected static ClientPrincipal Principal(string providerKey, string issuer) =>

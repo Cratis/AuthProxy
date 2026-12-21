@@ -65,9 +65,9 @@ public class InviteMiddleware(
     public const string InvitePathPrefix = WellKnownPaths.InvitePathPrefix;
 
     /// <summary>
-    /// Key used to store the post-exchange lobby redirect URL in <see cref="HttpContext.Items"/>.
-    /// Set after a current or prior successful invitation completion only when Lobby is the selected destination
-    /// and its frontend is configured. Read by <see cref="InviteRedirectMiddleware"/> to perform the redirect.
+    /// Key used to store the post-exchange completion redirect URL in <see cref="HttpContext.Items"/>.
+    /// Set after a current or prior successful invitation completion when Lobby is the selected destination
+    /// and its frontend is configured, or otherwise when the token names a safe landing destination. Read by <see cref="InviteRedirectMiddleware"/> to perform the redirect.
     /// </summary>
     /// <remarks>
     /// This mechanism belongs to the middleware pipeline alone. When an invitation completes on the provider
@@ -664,7 +664,8 @@ public class InviteMiddleware(
     /// <summary>
     /// Continues a request whose session has already completed the invitation it presents: the stale pending
     /// state is cleared, and a lobby redirect is signaled only when Lobby is the selected destination and its
-    /// frontend is configured; otherwise, the pipeline continues its own course.
+    /// frontend is configured; otherwise a reopened invitation link goes to the token's safe landing destination
+    /// when it names one, and the pipeline continues its own course for any other request.
     /// </summary>
     /// <param name="context">The current <see cref="HttpContext"/>.</param>
     /// <param name="inviteToken">The already-completed invitation capability.</param>
@@ -677,6 +678,11 @@ public class InviteMiddleware(
         if (invitations.TryResolveLobbyRedirect(context, inviteToken, out var lobbyRedirectUrl))
         {
             context.Items[LobbyRedirectUrlItemKey] = lobbyRedirectUrl;
+        }
+        else if (leaveInvitationUrl && invitations.TryResolveLandingDestination(inviteToken, out var landingDestination))
+        {
+            context.Response.Redirect(landingDestination);
+            return;
         }
         else if (leaveInvitationUrl)
         {
@@ -715,6 +721,11 @@ public class InviteMiddleware(
             && invitations.TryResolveLobbyRedirect(context, inviteToken, out var lobbyRedirectUrl))
         {
             context.Items[LobbyRedirectUrlItemKey] = lobbyRedirectUrl;
+        }
+        else if (exchangeResult == InviteExchangeResult.Success
+            && invitations.TryResolveLandingDestination(inviteToken, out var landingDestination))
+        {
+            context.Items[LobbyRedirectUrlItemKey] = landingDestination;
         }
 
         await next(context);
