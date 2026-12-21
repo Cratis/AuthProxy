@@ -145,8 +145,10 @@ checked.
   `x-cratis-on-behalf-refused: service-not-permitted`. The session goes on. See
   [Which services a session reaches](#which-services-a-session-reaches).
 - A request to an invitation or registration path, or one carrying a pending invitation or registration,
-  ends the session with `identity-flow-started` and continues as the **actor**. A confirmed
-  [credential link](link.md#link-token-ownership) also ends the session but is refused with `403` before
+  continues as the **actor** only after AuthProxy confirms the session ended with `identity-flow-started`.
+  If AuthProxy cannot confirm the end, it returns `503` without continuing the flow, keeps the on-behalf
+  cookie and does not send `x-cratis-on-behalf-ended`.
+  A confirmed [credential link](link.md#link-token-ownership) also ends the session but is refused with `403` before
   the provider challenge. Retry linking as the actor with a token issued to that account. If the application
   does not acknowledge the end for a link confirmation, the session still ends, but AuthProxy returns `502`.
   The response carries `x-cratis-on-behalf-ended: identity-flow-started`.
