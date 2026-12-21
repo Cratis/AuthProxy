@@ -25,6 +25,36 @@ internal sealed class ForwardedIdentitySigningHandler(IForwardedIdentitySigner s
             throw;
         }
 
+        request.Options.TryGetValue(ForwardedIdentitySigningSnapshot.OptionsKey, out var snapshot);
+        var outcome = PrepareForwardedIdentity(request);
+        if (outcome == ForwardedIdentitySigningOutcome.Refused || !HasRequiredRehearsalProof(request, snapshot, outcome))
+        {
+            logger.SigningRefused();
+            throw new ForwardedIdentityCouldNotBeSigned();
+        }
+        return base.SendAsync(request, cancellationToken);
+    }
+
+    static bool HasRequiredRehearsalProof(HttpRequestMessage request, ForwardedIdentitySigningSnapshot? snapshot, ForwardedIdentitySigningOutcome outcome)
+    {
+        if (snapshot?.Rehearsal is not { } rehearsal)
+        {
+            return true;
+        }
+
+        return outcome == ForwardedIdentitySigningOutcome.SignatureCreated
+            && SingleHeader(request, Headers.Rehearsal) == rehearsal
+            && SingleHeader(request, Headers.ForwardedIdentitySignature) is { } proof
+            && snapshot.Settings is { } settings && string.Equals(settings.Version, "v1", StringComparison.Ordinal)
+            && ForwardedIdentitySigningKey.TryCreate(settings, out var key, out _)
+            && ForwardedIdentityEnvelope.CoversRehearsal(request, key!, proof);
+    }
+
+    static string? SingleHeader(HttpRequestMessage request, string name) =>
+        request.Headers.NonValidated.TryGetValues(name, out var values) && values.Count == 1 ? values.First() : null;
+
+    ForwardedIdentitySigningOutcome PrepareForwardedIdentity(HttpRequestMessage request)
+    {
         if (request.Options.TryGetValue(AnonymousPaths.ForwardWithoutIdentity, out var anonymous) && anonymous)
         {
             // Last outbound boundary: remove caller-supplied and proxy-generated identity alike.
@@ -35,16 +65,15 @@ internal sealed class ForwardedIdentitySigningHandler(IForwardedIdentitySigner s
             {
                 request.Headers.Remove("Authorization");
             }
+            return ForwardedIdentitySigningOutcome.NotConfigured;
         }
-        else if (!request.Options.TryGetValue(ForwardedIdentitySigningTarget.OptionsKey, out var target))
+
+        if (request.Options.TryGetValue(ForwardedIdentitySigningTarget.OptionsKey, out var target))
         {
-            request.Headers.Remove(Headers.ForwardedIdentitySignature);
+            return signer.Sign(request, target);
         }
-        else if (signer.Sign(request, target) == ForwardedIdentitySigningOutcome.Refused)
-        {
-            logger.SigningRefused();
-            throw new ForwardedIdentityCouldNotBeSigned();
-        }
-        return base.SendAsync(request, cancellationToken);
+
+        request.Headers.Remove(Headers.ForwardedIdentitySignature);
+        return ForwardedIdentitySigningOutcome.NotConfigured;
     }
 }

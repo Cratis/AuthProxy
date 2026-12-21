@@ -4,6 +4,7 @@
 using Cratis.AuthProxy.Authorization;
 using Cratis.AuthProxy.ForwardedIdentity;
 using Cratis.AuthProxy.Identity;
+using Cratis.AuthProxy.Rehearsals;
 using Cratis.AuthProxy.ReverseProxy;
 using Cratis.AuthProxy.Telemetry;
 using Microsoft.Extensions.Options;
@@ -60,8 +61,16 @@ public sealed class BearerRouteForwarder(
     /// <inheritdoc/>
     public async Task Forward(HttpContext context, ResolvedBearerRoute route, BearerForwardedIdentity? identity)
     {
-        var current = config.CurrentValue;
+        var isRehearsal = identity?.Rehearsal is not null;
+        var current = (isRehearsal ? route.OptionsSnapshot : null) ?? OptionsForRequest(context);
         current.Services.TryGetValue(route.ServiceName, out var service);
+        if (isRehearsal && !CanForwardRehearsal(route, service))
+        {
+            MachineResponse.RehearsalUnsupported(context);
+            return;
+        }
+
+        context.Items[BearerRouteDefaults.OptionsSnapshotItemKey] = current;
         if (service is null || !CanForward(context.Request, service))
         {
             logger.ForwardingPathRefused(context.Request.Method, RequestPathRedaction.Redact(context.Request.Path), route.ServiceName);
@@ -107,9 +116,17 @@ public sealed class BearerRouteForwarder(
     /// <inheritdoc/>
     public void Dispose() => _invoker.Dispose();
 
+    static bool CanForwardRehearsal(ResolvedBearerRoute route, C.Service? service) =>
+        route.OptionsSnapshot is not null
+        && string.Equals(route.BackendBaseUrl, service?.Backend?.BaseUrl, StringComparison.Ordinal)
+        && RehearsalHeaders.AreForwardedTo(service);
+
     static bool CanForward(HttpRequest request, C.Service service) =>
         !FreshAuthenticationPolicy.RefusesBearerRequest(request, service)
         && ForwardingPathPolicy.Evaluate(request, service, request.Path) == ForwardingPathRefusal.None;
+
+    C.AuthProxy OptionsForRequest(HttpContext context) =>
+        context.Items[BearerRouteDefaults.OptionsSnapshotItemKey] as C.AuthProxy ?? config.CurrentValue;
 
     /// <summary>
     /// Adds the roles the service's role authorities grant the caller, or refuses the request when a Required one does not admit it.

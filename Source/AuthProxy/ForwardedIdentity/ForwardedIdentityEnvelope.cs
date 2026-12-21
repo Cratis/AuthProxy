@@ -1,7 +1,9 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 
 namespace Cratis.AuthProxy.ForwardedIdentity;
 
@@ -39,8 +41,41 @@ internal static class ForwardedIdentityEnvelope
     /// <returns>The signature header value.</returns>
     internal static string Format(string version, string keyId, string timestamp, string nonce, string mac) => $"{version}.{keyId}.{timestamp}.{nonce}.{mac}";
 
+    /// <summary>Checks that the v3 proof covers the final request under the configured signing key.</summary>
+    /// <param name="request">The final outbound request.</param>
+    /// <param name="key">The validated signing key from the bearer route snapshot.</param>
+    /// <param name="proof">The outgoing signature header value.</param>
+    /// <returns>Whether the proof covers the outgoing rehearsal and identity.</returns>
+    internal static bool CoversRehearsal(HttpRequestMessage request, ForwardedIdentitySigningKey key, string proof)
+    {
+        if (proof.Length > 177 || !TryReadV3(proof, key.KeyId, out var parts))
+        {
+            return false;
+        }
+
+        if (!ForwardedIdentityCanonicalInput.TryCreate(request, key.Audience, key.KeyId, parts[2], parts[3], out var canonical, out var version, out _)
+            || version != ForwardedIdentityCanonicalInput.Version3)
+        {
+            return false;
+        }
+
+        var expected = Mac(key.Secret.Span, canonical);
+        return CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(parts[4]));
+    }
+
     /// <summary>Encodes bytes as unpadded base64url.</summary>
     /// <param name="bytes">The input bytes.</param>
     /// <returns>The encoded bytes.</returns>
     internal static string Base64Url(ReadOnlySpan<byte> bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    static bool TryReadV3(string proof, string keyId, out string[] parts)
+    {
+        parts = proof.Split('.');
+        return parts.Length == 5 && parts[0] == ForwardedIdentityCanonicalInput.Version3 && parts[1] == keyId
+            && long.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out _)
+            && IsEncoded256BitValue(parts[3]) && IsEncoded256BitValue(parts[4]);
+    }
+
+    static bool IsEncoded256BitValue(string value) =>
+        value.Length == 43 && System.Buffers.Text.Base64Url.IsValid(value);
 }
