@@ -14,6 +14,11 @@ public class when_the_proxy_starts : Specification
     public async Task should_report_only_an_enabled_store(C.OnBehalfSessionStore? store, LogLevel? level)
     {
         var options = new C.AuthProxy { OnBehalf = store is { } selected ? new() { SessionStore = selected } : null };
+        if (options.OnBehalf is { SessionStore: C.OnBehalfSessionStore.Redis } redisSettings)
+        {
+            redisSettings.Redis = new() { ConnectionString = "redis.example.test,ssl=true" };
+        }
+
         var logger = new RecordingLogger<OnBehalfSessionStoreStartupReport>();
         var report = new OnBehalfSessionStoreStartupReport(Options.Create(options), logger);
         await report.StartAsync(CancellationToken.None);
@@ -25,5 +30,26 @@ public class when_the_proxy_starts : Specification
         {
             logger.Levels.ShouldBeEmpty();
         }
+    }
+
+    [Theory]
+    [InlineData("redis.example.test")]
+    [InlineData("redis.example.test,ssl=false")]
+    public async Task should_warn_when_redis_uses_plaintext(string connection)
+    {
+        var options = new C.AuthProxy
+        {
+            OnBehalf = new()
+            {
+                SessionStore = C.OnBehalfSessionStore.Redis,
+                Redis = new() { ConnectionString = connection }
+            }
+        };
+        var logger = new RecordingLogger<OnBehalfSessionStoreStartupReport>();
+        var report = new OnBehalfSessionStoreStartupReport(Options.Create(options), logger);
+
+        await report.StartAsync(CancellationToken.None);
+
+        logger.Levels.Count(_ => _ == LogLevel.Warning).ShouldEqual(1);
     }
 }

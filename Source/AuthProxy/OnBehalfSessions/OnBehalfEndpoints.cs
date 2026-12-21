@@ -151,6 +151,12 @@ public static class OnBehalfEndpoints
         }
 
         var status = await sessions.End(context, OnBehalfSessionEndReason.EndedByActor);
+        if (status == OnBehalfEndStatus.EndNotConfirmed)
+        {
+            await Refuse(context, StatusCodes.Status503ServiceUnavailable, "unavailable");
+            return;
+        }
+
         if (status == OnBehalfEndStatus.EndedWithoutNotification)
         {
             await Refuse(context, StatusCodes.Status502BadGateway, "ended-not-acknowledged");

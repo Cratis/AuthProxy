@@ -26,8 +26,8 @@ internal static partial class OnBehalfSessionsLogging
     [LoggerMessage(LogLevel.Error, "On-behalf session {SessionId} end notification was abandoned after 24 hours without acknowledgement")]
     internal static partial void SessionEndNotificationAbandoned(this ILogger logger, string sessionId);
 
-    [LoggerMessage(LogLevel.Warning, "On-behalf session {SessionId} end was recorded on this replica only")]
-    internal static partial void SessionEndRecordedOnThisReplica(this ILogger logger, string sessionId);
+    [LoggerMessage(LogLevel.Error, "On-behalf session {SessionId} ended but its notification was not acknowledged and cannot be retried because the Redis queue was full")]
+    internal static partial void SessionEndNotificationQueueFull(this ILogger logger, string sessionId);
 
     [LoggerMessage(LogLevel.Debug, "The on-behalf session end store could not be reached during session resolution")]
     internal static partial void SessionEndStoreCouldNotBeReached(this ILogger logger);
@@ -49,4 +49,7 @@ internal static partial class OnBehalfSessionsLogging
 
     [LoggerMessage(LogLevel.Information, "Redis storage was selected for on-behalf session ends with key prefix {KeyPrefix}")]
     internal static partial void RedisSessionStoreSelected(this ILogger logger, string keyPrefix);
+
+    [LoggerMessage(LogLevel.Warning, "The on-behalf Redis connection uses plaintext because OnBehalf:Redis:AllowInsecureConnection is true. A future major release will require TLS. Configure ssl=true and set OnBehalf:Redis:AllowInsecureConnection to false to require TLS now.")]
+    internal static partial void RedisSessionStoreUsesPlaintext(this ILogger logger);
 }

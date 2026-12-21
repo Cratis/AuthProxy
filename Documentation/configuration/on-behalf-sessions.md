@@ -104,6 +104,8 @@ Ends the session the request carries, notifies the application and removes the c
 cookie and the sealed identity authorization record. It answers `204 No Content`, including when there was no
 session. When the application did not acknowledge the end notification the session has still ended, and the
 answer is `502` with `ended-not-acknowledged`. AuthProxy keeps retrying the notification in the background.
+If Redis cannot confirm the end, the answer is `503` with `unavailable` and AuthProxy retains the session cookie
+so the caller can retry.
 
 Ending a session has no body to prove where the request came from, so it requires one of
 `Sec-Fetch-Site: same-origin`, an `Origin` equal to AuthProxy's own, or `Content-Type: application/json`. A
@@ -143,8 +145,10 @@ checked.
   `x-cratis-on-behalf-refused: service-not-permitted`. The session goes on. See
   [Which services a session reaches](#which-services-a-session-reaches).
 - A request to an invitation or registration path, or one carrying a pending invitation or registration,
-  ends the session with `identity-flow-started` and continues as the **actor**. A confirmed
-  [credential link](link.md#link-token-ownership) also ends the session but is refused with `403` before
+  continues as the **actor** only after AuthProxy confirms the session ended with `identity-flow-started`.
+  If AuthProxy cannot confirm the end, it returns `503` without continuing the flow, keeps the on-behalf
+  cookie and does not send `x-cratis-on-behalf-ended`.
+  A confirmed [credential link](link.md#link-token-ownership) also ends the session but is refused with `403` before
   the provider challenge. Retry linking as the actor with a token issued to that account. If the application
   does not acknowledge the end for a link confirmation, the session still ends, but AuthProxy returns `502`.
   The response carries `x-cratis-on-behalf-ended: identity-flow-started`.
@@ -472,7 +476,8 @@ AuthProxy publishes no JWKS document. Pin the public keys in the application's c
 | `OnBehalf:RecheckInterval` | `00:00:30` | How long a live answer is trusted. Between 1 second and 5 minutes. This is the longest a revoked grant can go on being honored on one instance. |
 | `OnBehalf:MaximumLifetime` | `01:00:00` | The longest a session may last, however long the grant is valid. Between 1 minute and 24 hours. |
 | `OnBehalf:SessionStore` | `Local` | `Local` keeps ended sessions and pending notifications in memory. `Redis` shares them across replicas. |
-| `OnBehalf:Redis:ConnectionString` | unset | Required in Redis mode. Supply it as a secret. |
+| `OnBehalf:Redis:ConnectionString` | unset | Required in Redis mode. Supply it as a secret and use TLS (`ssl=true`). |
+| `OnBehalf:Redis:AllowInsecureConnection` | `true` | Allows plaintext Redis for compatibility. Set to `false` to require TLS. |
 | `OnBehalf:Redis:KeyPrefix` | `Cratis.AuthProxy:OnBehalf` | Namespace for the store. Use 1–128 printable ASCII characters, excluding spaces and braces. |
 | `OnBehalf:Timeout` | `00:00:10` | How long AuthProxy waits for each call to the application. Between 1 and 60 seconds. |
 | `OnBehalf:OmitActorHeaderOnBackChannelCalls` | `false` | Omits only `x-cratis-on-behalf-actor` from grant checks and session started/ended notifications. The receiver must verify the attestation and derive the actor from `act`. Forwarded requests and identity calls are unchanged. |
@@ -504,14 +509,28 @@ can lose ended-session records and pending notifications. Use a dedicated `KeyPr
 is separate from `DataProtection:Redis` and `Dpop:ReplayStore:Redis`. Replicas must share the same
 [data protection key ring](data-protection.md) to read pending records, which AuthProxy seals before writing them.
 Supply the connection string as a secret, for example as `Cratis__AuthProxy__OnBehalf__Redis__ConnectionString`.
+Use TLS (`ssl=true`) for Redis. For compatibility, AuthProxy still allows plaintext by default and logs a startup
+warning when the connection uses plaintext. A future major release will require TLS. To require TLS now, set
+`Cratis__AuthProxy__OnBehalf__Redis__AllowInsecureConnection=false`.
+Use the StackExchange.Redis connection-string form (`host:6380,ssl=true,...`); `rediss://` URIs are not parsed
+and are refused.
 
 | Operation when Redis is unavailable | Result |
 |---|---|
 | Start a session | `503 unavailable`; AuthProxy does not check the grant, notify the application, or issue a cookie. |
-| Resolve a session for its actor | `503`; AuthProxy retains the cookie and does not use a cached grant. If this replica already knows the session ended, it still refuses it as ended. |
-| Resolve a session without its actor | AuthProxy ends the session and continues without it. |
-| End a session | AuthProxy clears the cookie and identity state, logs a warning, records the end in memory on this replica, and sends the inline notification as usual. |
-| Retry end notifications | AuthProxy retries from the local buffer and moves buffered ends to Redis when it returns. Ends still buffered when this replica restarts are lost. |
+| Resolve a session for its actor | `503`; AuthProxy retains the cookie and does not use a cached grant. |
+| Resolve a session without its actor | AuthProxy never uses the on-behalf identity. |
+| End a session | `503 unavailable`; AuthProxy does not report an end, notify the application, clear the cookie, or buffer the write locally. Retry the end when Redis is reachable. |
+| Retry end notifications | Already-committed notifications resume when Redis is reachable. |
+
+The Redis retry queue holds at most 16,384 pending notifications per key prefix. Expired notifications are
+removed independently of delivery. If the queue is full, AuthProxy still records the end and calls the
+application once, but logs an error instead of scheduling a retry if that call is not acknowledged.
+
+During a partial Redis outage, a replica that cannot reach Redis refuses on-behalf requests and cannot confirm an end.
+Replicas that can reach Redis may still honor the session while its grant remains live, until an end is successfully committed to Redis.
+An end counts as committed once the Redis primary accepts it. With asynchronous replication, a failover before the
+marker replicates can lose it; use a Redis deployment that does not acknowledge writes it can lose on failover.
 
 ---
 

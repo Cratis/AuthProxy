@@ -54,13 +54,7 @@ public class OnBehalfMiddleware(
             // represented user into one would accept an invitation, register or link an account as them, so the
             // session ends and the flow goes on as the actor. Link confirmations never reach this point: the link
             // middleware ends the session itself and refuses the confirmation.
-            if (context.Request.Cookies.ContainsKey(Cookies.OnBehalf))
-            {
-                await sessions.End(context, OnBehalfSessionEndReason.IdentityFlowStarted);
-                context.Response.Headers[Headers.OnBehalfEnded] = OnBehalfSessionEndReason.IdentityFlowStarted.ToWireValue();
-            }
-
-            await next(context);
+            await ContinueIdentityFlow(context);
             return;
         }
 
@@ -124,5 +118,23 @@ public class OnBehalfMiddleware(
         }
 
         return config.OnBehalf?.Permits(ServiceRoutes.Resolve(context.Request, config)?.Name) == true;
+    }
+
+    async Task ContinueIdentityFlow(HttpContext context)
+    {
+        // These flows act on the signed-in person's account, never the represented user's.
+        if (context.Request.Cookies.ContainsKey(Cookies.OnBehalf))
+        {
+            var status = await sessions.End(context, OnBehalfSessionEndReason.IdentityFlowStarted);
+            if (status == OnBehalfEndStatus.EndNotConfirmed)
+            {
+                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                return;
+            }
+
+            context.Response.Headers[Headers.OnBehalfEnded] = OnBehalfSessionEndReason.IdentityFlowStarted.ToWireValue();
+        }
+
+        await next(context);
     }
 }

@@ -22,4 +22,7 @@ public enum OnBehalfEndStatus
     /// The session ended, but the application did not acknowledge the notification.
     /// </summary>
     EndedWithoutNotification = 2,
+
+    /// <summary>The ended-session store did not confirm the end.</summary>
+    EndNotConfirmed = 3,
 }

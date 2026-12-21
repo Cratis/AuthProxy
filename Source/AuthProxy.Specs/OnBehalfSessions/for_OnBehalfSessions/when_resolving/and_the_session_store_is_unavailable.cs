@@ -9,9 +9,9 @@ namespace Cratis.AuthProxy.OnBehalfSessions.for_OnBehalfSessions.when_resolving;
 public class and_the_session_store_is_unavailable : an_unavailable_end_store
 {
     [Theory]
-    [InlineData(Sessions.ActorSubject, OnBehalfResolutionStatus.Unavailable, false)]
-    [InlineData("another-actor", OnBehalfResolutionStatus.None, true)]
-    public async Task should_never_reuse_a_grant(string actor, OnBehalfResolutionStatus status, bool removesCookie)
+    [InlineData(Sessions.ActorSubject, OnBehalfResolutionStatus.Unavailable)]
+    [InlineData("another-actor", OnBehalfResolutionStatus.None)]
+    public async Task should_never_reuse_a_grant(string actor, OnBehalfResolutionStatus status)
     {
         var session = Sessions.At(_start);
         Carry(session);
@@ -19,7 +19,7 @@ public class and_the_session_store_is_unavailable : an_unavailable_end_store
         _ledger.Remember(session.SessionId, OnBehalfGrant.Live(_start.AddHours(1), Sessions.Represented()), _start.AddMinutes(1));
 
         (await _sessions.Resolve(_context)).Status.ShouldEqual(status);
-        SetCookie.Contains($"{Cookies.OnBehalf}=;", StringComparison.Ordinal).ShouldEqual(removesCookie);
+        SetCookie.ShouldBeEmpty();
         await _grants.DidNotReceive().Check(Arg.Any<OnBehalfSession>(), Arg.Any<ClientPrincipal>(), Arg.Any<CancellationToken>());
     }
 }

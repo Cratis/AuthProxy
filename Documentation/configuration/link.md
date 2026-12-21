@@ -68,7 +68,9 @@ shows the confirmation page described below, whose button starts the provider ch
    first verifies the request is not on behalf of another user, then issues a short-lived, single-use
    token bound to the signed-in account. The application opens the popup at
    `/.cratis/link/{scheme}?returnUrl=…&token=…`. The `scheme` is a configured provider scheme (the same value
-   used by `/.cratis/login/{scheme}`, e.g. `github`).
+   used by `/.cratis/login/{scheme}`, e.g. `github`). The application must refuse to mint a link token during an
+   on-behalf session. AuthProxy does not issue these tokens and cannot inspect an application's opaque token to
+   determine who owns it.
 2. **The user confirms, then AuthProxy challenges the provider.** A `GET` to `/.cratis/link/{scheme}` never
    reaches the provider: it answers with a confirmation page (`link-confirm.html`, never framed) whose form
    posts the token and return URL back to the same path together with an antiforgery token. Only that `POST` —
@@ -80,6 +82,8 @@ shows the confirmation page described below, whose button starts the provider ch
    protected authentication properties. If the confirmation arrives with an on-behalf session, AuthProxy
    ends that session but refuses to start a provider challenge. Retry as the signed-in account, with a
    token issued to that account.
+   If the end cannot be confirmed or the application has not acknowledged it, AuthProxy answers `502` without
+   starting the provider challenge and keeps the on-behalf cookie so a retry can confirm the end.
 3. **On the provider callback the identity is captured, not signed in.** First the callback is checked: the
    provider must be the one selected, and the flow must carry the account binding. When the callback arrives
    with the session cookie, that session must be the account that confirmed the link; any mismatch ends on the
