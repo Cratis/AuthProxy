@@ -3,10 +3,8 @@
 
 using System.Net;
 using System.Text.Json;
-using Cratis.AuthProxy.OnBehalfSessions.given;
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.AspNetCore.WebUtilities;
 
 namespace Cratis.AuthProxy.for_LinkMiddleware.given;
 
@@ -33,15 +31,7 @@ public abstract class a_link_token_exchange : Specification
         using var signIn = await browser.PostAsync(LinkRoundTripHost.SignInPath, content: null, cancellationToken);
         signIn.EnsureSuccessStatusCode();
 
-        using var challenge = await LinkRoundTripHost.ConfirmLink(browser, cancellationToken);
-        var location = challenge.Headers.Location
-            ?? throw new InvalidOperationException($"The link did not challenge the provider: {challenge.StatusCode}.");
-        var state = QueryHelpers.ParseQuery(location.Query)["state"].ToString();
-        var callbackUrl = QueryHelpers.AddQueryString($"/signin-{Sessions.ActorProvider}", new Dictionary<string, string?>
-        {
-            ["code"] = "provider-code",
-            ["state"] = state,
-        });
+        var callbackUrl = await LinkRoundTripHost.BeginLinkCallback(browser, LinkRoundTripHost.LinkToken, cancellationToken);
         using var callback = await browser.GetAsync(callbackUrl, cancellationToken);
         _callbackStatus = callback.StatusCode;
         _callbackLocation = callback.Headers.Location?.OriginalString;
