@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -14,6 +15,7 @@ using Microsoft.AspNetCore.Authentication.OAuth;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -78,12 +80,41 @@ public sealed class LinkRoundTripHost(bool canonical = false)
         return app;
     }
 
-    public static async Task<HttpResponseMessage> ConfirmLink(HttpClient browser, CancellationToken cancellationToken)
+    /// <summary>
+    /// Confirms the default link token in the browser's current signed-in session.
+    /// </summary>
+    /// <param name="browser">The browser that carries the authenticated session.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The response to the confirmation request.</returns>
+    public static Task<HttpResponseMessage> ConfirmLink(HttpClient browser, CancellationToken cancellationToken) =>
+        ConfirmLink(browser, LinkToken, cancellationToken);
+
+    /// <summary>
+    /// Starts a fresh link challenge and builds its provider callback using the returned state.
+    /// </summary>
+    /// <param name="browser">The browser that carries the authenticated session and challenge cookies.</param>
+    /// <param name="linkToken">The token issued for this flow.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The callback path to request with the same browser.</returns>
+    public static async Task<string> BeginLinkCallback(HttpClient browser, string linkToken, CancellationToken cancellationToken)
+    {
+        using var challenge = await ConfirmLink(browser, linkToken, cancellationToken);
+        var location = challenge.Headers.Location
+            ?? throw new InvalidOperationException($"The link did not challenge the provider: {challenge.StatusCode}.");
+        var state = QueryHelpers.ParseQuery(location.Query)["state"].ToString();
+        return QueryHelpers.AddQueryString($"/signin-{Sessions.ActorProvider}", new Dictionary<string, string?>
+        {
+            ["code"] = "provider-code",
+            ["state"] = state,
+        });
+    }
+
+    static async Task<HttpResponseMessage> ConfirmLink(HttpClient browser, string linkToken, CancellationToken cancellationToken)
     {
         var requestToken = await browser.GetStringAsync(RequestTokenPath, cancellationToken);
         using var form = new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            ["token"] = LinkToken,
+            ["token"] = linkToken,
             [ProxyAntiforgery.FormFieldName] = requestToken,
         });
         return await browser.PostAsync(LinkPath, form, cancellationToken);
@@ -139,20 +170,80 @@ public sealed class LinkRoundTripHost(bool canonical = false)
         return context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal, properties);
     }
 
+    /// <summary>
+    /// Stands in for the application's one-time link-token receiver.
+    /// </summary>
+    /// <param name="tokenOwner">The account allowed to consume the link tokens.</param>
     public sealed class ApplicationExchange(string tokenOwner) : HttpMessageHandler
     {
+        readonly ConcurrentDictionary<string, TokenState> _tokens = new(
+            [new KeyValuePair<string, TokenState>(LinkToken, new(null, false))],
+            StringComparer.Ordinal);
+
+        /// <summary>
+        /// Gets the exchange payload for the default token after the callback completes.
+        /// </summary>
         public JsonElement Payload { get; private set; }
 
+        /// <summary>
+        /// Issues a distinct token for an independent set of link flows.
+        /// </summary>
+        /// <param name="expiresAt">The token expiry, or no expiry if omitted.</param>
+        /// <param name="concurrent">Whether both callbacks must arrive before either tries to consume the token.</param>
+        /// <returns>The newly issued token.</returns>
+        public string IssueToken(DateTimeOffset? expiresAt = null, bool concurrent = false)
+        {
+            var token = Guid.NewGuid().ToString("N");
+            _tokens[token] = new TokenState(expiresAt, concurrent);
+            return token;
+        }
+
+        /// <inheritdoc/>
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Payload = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken);
-            var isOwner = request.Headers.Authorization?.Parameter == LinkToken
-                && Payload.TryGetProperty("version", out var version) && version.GetInt32() == 2
-                && Payload.TryGetProperty("confirmingAccount", out var account)
-                && account.GetProperty("providerKey").GetString() == ProviderKey
-                && account.GetProperty("issuer").GetString() == Issuer
-                && account.GetProperty("userId").GetString() == tokenOwner;
-            return new HttpResponseMessage(isOwner ? HttpStatusCode.NoContent : HttpStatusCode.Forbidden);
+            var payload = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken);
+            var token = request.Headers.Authorization?.Parameter;
+            if (token == LinkToken)
+            {
+                Payload = payload;
+            }
+
+            if (token is null || !_tokens.TryGetValue(token, out var state) || !IsConfirmingAccount(payload))
+            {
+                return new HttpResponseMessage(HttpStatusCode.Forbidden);
+            }
+
+            await state.WaitForConcurrentExchange(cancellationToken);
+            var consumed = state.ExpiresAt > DateTimeOffset.UtcNow && _tokens.TryRemove(token, out _);
+            return new HttpResponseMessage(consumed ? HttpStatusCode.NoContent : HttpStatusCode.Forbidden);
+        }
+
+        bool IsConfirmingAccount(JsonElement payload) =>
+            payload.TryGetProperty("version", out var version) && version.GetInt32() == 2
+            && payload.TryGetProperty("confirmingAccount", out var account)
+            && account.GetProperty("providerKey").GetString() == ProviderKey
+            && account.GetProperty("issuer").GetString() == Issuer
+            && account.GetProperty("userId").GetString() == tokenOwner;
+
+        sealed class TokenState(DateTimeOffset? expiresAt, bool concurrent)
+        {
+            readonly TaskCompletionSource _bothArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            int _arrivals;
+
+            public DateTimeOffset ExpiresAt { get; } = expiresAt ?? DateTimeOffset.MaxValue;
+
+            public Task WaitForConcurrentExchange(CancellationToken cancellationToken)
+            {
+                if (!concurrent)
+                {
+                    return Task.CompletedTask;
+                }
+                if (Interlocked.Increment(ref _arrivals) == 2)
+                {
+                    _bothArrived.SetResult();
+                }
+                return _bothArrived.Task.WaitAsync(TimeSpan.FromSeconds(30), TimeProvider.System, cancellationToken);
+            }
         }
     }
 

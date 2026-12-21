@@ -17,8 +17,7 @@ namespace Cratis.AuthProxy.Authentication;
 /// prompt they declined. Whatever the cause, the recovery is the same — start a fresh sign-in — so every
 /// failure clears the transient handshake cookies (removing the very state that poisons retries) and
 /// redirects to the provider-selection page with a <see cref="SignInFailureReason"/> the page can show.
-/// The failure itself is logged with its scheme and message, so the operator still sees what the browser
-/// no longer does.
+/// The log records the scheme and a bounded reason without recording provider-supplied details.
 /// </remarks>
 public static class RemoteAuthenticationFailureHandler
 {
@@ -30,7 +29,7 @@ public static class RemoteAuthenticationFailureHandler
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     public static Task HandleRemoteFailure(RemoteFailureContext context)
     {
-        GetLogger(context.HttpContext).RemoteSignInFailed(context.Scheme.Name, context.Failure?.Message ?? "(unknown)");
+        GetLogger(context.HttpContext).RemoteSignInFailed(context.Scheme.Name, GetReasonCode(context.Failure));
         return Handle(context, context.Properties, SignInFailureReason.RemoteFailure);
     }
 
@@ -114,6 +113,19 @@ public static class RemoteAuthenticationFailureHandler
         context.Response.Redirect(location);
         context.HandleResponse();
     }
+
+    // ASP.NET Core sets Data["error"] on OAuth and OpenID Connect protocol exceptions. Only known codes are safe to log.
+    static string GetReasonCode(Exception? failure) => failure?.Data["error"] switch
+    {
+        null => failure?.GetType().Name ?? "other",
+        string error when error is
+            "access_denied" or "invalid_request" or "unauthorized_client" or "unsupported_response_type" or
+            "invalid_scope" or "server_error" or "temporarily_unavailable" or "invalid_client" or "invalid_grant" or
+            "unsupported_grant_type" or "login_required" or "consent_required" or "interaction_required" or
+            "account_selection_required" or "invalid_request_uri" or "invalid_request_object" or
+            "request_not_supported" or "request_uri_not_supported" or "registration_not_supported" => error,
+        _ => "other"
+    };
 
     static ILogger GetLogger(HttpContext context) =>
         context.RequestServices
