@@ -104,6 +104,7 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
 
             (await first.RecordEnd(session, OnBehalfSessionEndReason.EndedByActor, at, stop)).ShouldEqual(OnBehalfEndRecordStatus.NotConfirmed);
             (await first.Find(session.SessionId, stop)).Status.ShouldEqual(OnBehalfEndLookupStatus.Unavailable);
+
             // The connected replica may still admit the session: the failed request did not record an end.
             (await second.Find(session.SessionId, stop)).Status.ShouldEqual(OnBehalfEndLookupStatus.NotEnded);
 
