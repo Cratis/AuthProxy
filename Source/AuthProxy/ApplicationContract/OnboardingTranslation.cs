@@ -112,8 +112,15 @@ public static class OnboardingTranslation
         }
     }
 
-    // An empty value is refused rather than read as no key: an empty override could otherwise hide a true configured
-    // underneath it and switch a security check off. Only omitting the key means "not turned on here".
+    /// <summary>
+    /// Reads an optional onboarding switch. An empty value is refused rather than read as no key: an empty override could
+    /// otherwise hide a <c language="text">true</c> configured underneath it and switch a security check off. Only omitting
+    /// the key means "not turned on here".
+    /// </summary>
+    /// <param name="environment">The environment to read from.</param>
+    /// <param name="key">The onboarding key, without the onboarding prefix.</param>
+    /// <returns>The switch value, or <see langword="null"/> when the key is not set.</returns>
+    /// <exception cref="ApplicationContractException">Thrown when the value is empty or not <c language="text">true</c> or <c language="text">false</c>.</exception>
     static bool? OptionalBoolean(ApplicationEnvironment environment, string key)
     {
         var flatKey = ApplicationContractKeys.OnboardingValue(key);

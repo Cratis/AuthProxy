@@ -125,12 +125,12 @@ public class ApplicationEnvironment(IConfiguration configuration)
         }
     }
 
+    static string Or(string? value, string fallback) => string.IsNullOrWhiteSpace(value) ? fallback : value;
+
     string ReadNamedFile(string filePath, string key) =>
         ReadFile(filePath, key) ?? throw new ApplicationContractException(
             $"Environment '{Name}': the file '{filePath}' named for key '{key}' does not exist or is empty.");
 
     ApplicationContractException EmptyValue(string key) =>
         new($"Environment '{Name}': key '{key}' is set but empty.");
-
-    static string Or(string? value, string fallback) => string.IsNullOrWhiteSpace(value) ? fallback : value;
 }

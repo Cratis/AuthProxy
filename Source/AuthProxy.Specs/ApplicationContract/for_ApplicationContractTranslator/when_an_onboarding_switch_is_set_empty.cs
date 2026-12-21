@@ -28,11 +28,11 @@ public class when_an_onboarding_switch_is_set_empty : given.contract_fixture
 
             _emptiedOverTrue[name] = await Translating(Layered(FromJson(), (key, "true"), (key, string.Empty)));
 
-            File.WriteAllText(file, "true\n");
+            await File.WriteAllTextAsync(file, "true\n");
             _fromAFile[name] = ApplicationContractTranslator.Translate(FromJson());
             _emptiedOverAFile[name] = await Translating(Layered(FromJson(), (key, string.Empty)));
 
-            File.WriteAllText(file, "\n");
+            await File.WriteAllTextAsync(file, "\n");
             _emptyFile[name] = await Translating(FromJson());
             File.Delete(file);
         }
