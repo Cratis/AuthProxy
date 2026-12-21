@@ -31,7 +31,18 @@ public sealed class RedisReplayFixture : IAsyncLifetime
     /// <returns>The restart operation.</returns>
     public async Task Restart()
     {
-        await _container.StopAsync();
+        await Stop();
+        await Start();
+    }
+
+    /// <summary>Holds Redis stopped until a scenario starts it again.</summary>
+    /// <returns>The stop operation.</returns>
+    public Task Stop() => _container.StopAsync();
+
+    /// <summary>Starts Redis again and reconnects the fixture.</summary>
+    /// <returns>The start operation.</returns>
+    public async Task Start()
+    {
         await _container.StartAsync();
         await _connection.DisposeAsync();
         _connection = await ConnectionMultiplexer.ConnectAsync(Endpoint);

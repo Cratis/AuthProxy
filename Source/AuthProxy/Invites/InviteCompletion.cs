@@ -105,15 +105,23 @@ class InviteCompletion(
     }
 
     /// <summary>
-    /// Determines whether the tenant the request is being served for matches an expected tenant, when one
-    /// can be resolved at all.
+    /// Determines whether every tenant the request addresses matches the tenant the invitation names.
     /// </summary>
     /// <param name="context">The current <see cref="HttpContext"/>.</param>
     /// <param name="tenantId">The tenant the invitation names.</param>
-    /// <returns><see langword="true"/> when no tenant resolves for the request or the resolved tenant matches; otherwise <see langword="false"/>.</returns>
+    /// <returns><see langword="true"/> when the request addresses no tenant or only the invitation's; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    /// Only a tenant named by where the request goes - its host, route or the deployment's fixed tenant - can contradict
+    /// an invitation. The organization a signed-in person has selected, their own claims or a fallback default say
+    /// who is asking, not where the invitation leads: a person who belongs to one organization must be able to accept
+    /// an invitation to another, and in the attested exchange the invitation's tenant is the lobby's scope, which no
+    /// selection ever names. Every resolution is evaluated on its own, as for an on-behalf session, so a resolution
+    /// listed first cannot hide an address naming another tenant.
+    /// </remarks>
     internal bool ResolvedTenantMatchesWhenPresent(HttpContext context, string tenantId) =>
-        !TryResolveTenant(context, out var resolvedTenantId)
-        || FixedTimeEquals(tenantId, resolvedTenantId);
+        tenantResolver.ResolveEach(context)
+            .Where(resolution => resolution.IsAddressedByRequest && IsPresent(resolution.TenantId))
+            .All(resolution => FixedTimeEquals(tenantId, resolution.TenantId));
 
     static string? AuthenticationSchemeOf(HttpContext context, ClaimsPrincipal principal, AuthenticationProperties? properties = null) =>
         properties is not null && properties.Items.TryGetValue(Authentication.AuthenticationServiceCollectionExtensions.AuthenticationSchemeStateKey, out var scheme)

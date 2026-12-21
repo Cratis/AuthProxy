@@ -9,6 +9,14 @@ namespace Cratis.AuthProxy.Links;
 /// </summary>
 public class ThrowingHttpMessageHandler : HttpMessageHandler
 {
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+    /// <summary>
+    /// Gets whether a request reached the handler.
+    /// </summary>
+    public bool WasCalled { get; private set; }
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        WasCalled = true;
         throw new HttpRequestException("The link exchange endpoint could not be reached.");
+    }
 }

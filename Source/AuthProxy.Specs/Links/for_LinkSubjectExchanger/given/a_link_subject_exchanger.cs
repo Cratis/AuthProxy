@@ -32,7 +32,7 @@ public class a_link_subject_exchanger : Specification
     {
         var properties = new AuthenticationProperties();
         properties.Items[LinkMiddleware.LinkTokenPropertyKey] = LinkToken;
-        return properties;
+        return properties.WithConfirmingAccount();
     }
 
     protected virtual LinkSubjectExchanger CreateExchanger(

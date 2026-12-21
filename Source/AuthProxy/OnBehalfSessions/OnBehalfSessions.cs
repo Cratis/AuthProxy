@@ -18,7 +18,8 @@ namespace Cratis.AuthProxy.OnBehalfSessions;
 /// <param name="grants">The application's grant check.</param>
 /// <param name="notifier">The application's session notifications.</param>
 /// <param name="attestations">The issuer of the assertion forwarded with every on-behalf request.</param>
-/// <param name="ledger">The per-instance record of fresh grants and ended sessions.</param>
+/// <param name="ledger">The per-instance cache of fresh grants.</param>
+/// <param name="ends">The ended-session store.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="rehearsalCookies">The actor's rehearsal selection, pinned to a session when it starts.</param>
 /// <param name="selectionLock">The operator lock; a rehearsal is pinned only while it is open.</param>
@@ -34,6 +35,7 @@ public sealed class OnBehalfSessions(
     IOnBehalfSessionNotifier notifier,
     IOnBehalfAttestations attestations,
     OnBehalfSessionLedger ledger,
+    IOnBehalfSessionEnds ends,
     ILogger<OnBehalfSessions> logger,
     Rehearsals.RehearsalCookies? rehearsalCookies = null,
     Rehearsals.IRehearsalSelectionLock? selectionLock = null) : IOnBehalfSessions
@@ -74,9 +76,9 @@ public sealed class OnBehalfSessions(
             return new(OnBehalfStartStatus.Forbidden);
         }
 
-        if (!await CanStartSession(context, actor))
+        if (await StartRefusal(context, actor) is { } refusal)
         {
-            return new(OnBehalfStartStatus.Conflict);
+            return new(refusal);
         }
 
         return await StartGrantedSession(context, request, settings, actor);
@@ -98,28 +100,7 @@ public sealed class OnBehalfSessions(
             return OnBehalfResolution.None;
         }
 
-        if (ledger.HasEnded(session.SessionId, out var endedReason))
-        {
-            OnBehalfSessionCookie.Delete(context);
-            ExpireIdentityState(context);
-            return new(OnBehalfResolutionStatus.Ended, Reason: endedReason);
-        }
-
-        // The cookie is worth nothing on its own: it only ever extends the actor's own session. A request with no
-        // signed-in caller, or with somebody else signed in, ends it and proceeds as whoever that is.
-        var actor = context.User.Identity?.IsAuthenticated == true ? context.BuildActorClientPrincipal() : null;
-        if (!session.Actor.Is(actor))
-        {
-            await EndSession(context, session, actor is null ? OnBehalfSessionEndReason.ActorSessionEnded : OnBehalfSessionEndReason.ActorChanged);
-            return OnBehalfResolution.None;
-        }
-
-        if (session.ExpiresAt <= ledger.Now)
-        {
-            return await Ended(context, session, OnBehalfSessionEndReason.LifetimeExceeded);
-        }
-
-        return await ResolveGrant(context, session, actor!, settings);
+        return await ResolveSession(context, session, settings);
     }
 
     /// <inheritdoc/>
@@ -255,27 +236,71 @@ public sealed class OnBehalfSessions(
         return true;
     }
 
-    async Task<bool> CanStartSession(HttpContext context, ClientPrincipal actor)
+    async Task<OnBehalfResolution> ResolveSession(HttpContext context, OnBehalfSession session, C.OnBehalf settings)
     {
-        if (!cookies.TryRead(context, out var existing) || ledger.HasEnded(existing.SessionId, out _))
+        var end = await ends.Find(session.SessionId, context.RequestAborted);
+        if (end.Status == OnBehalfEndLookupStatus.Ended)
         {
-            return true;
+            OnBehalfSessionCookie.Delete(context);
+            ExpireIdentityState(context);
+            return new(OnBehalfResolutionStatus.Ended, Reason: end.Reason);
         }
 
-        if (existing.ExpiresAt <= ledger.Now)
+        // The cookie is worth nothing on its own: it only ever extends the actor's own session. A request with no
+        // signed-in caller, or with somebody else signed in, ends it and proceeds as whoever that is.
+        var actor = context.User.Identity?.IsAuthenticated == true ? context.BuildActorClientPrincipal() : null;
+        if (!session.Actor.Is(actor))
         {
-            return true;
+            await EndSession(context, session, actor is null ? OnBehalfSessionEndReason.ActorSessionEnded : OnBehalfSessionEndReason.ActorChanged);
+            return OnBehalfResolution.None;
+        }
+
+        if (end.Status == OnBehalfEndLookupStatus.Unavailable)
+        {
+            logger.SessionEndStoreCouldNotBeReached();
+            return OnBehalfResolution.Unavailable;
+        }
+
+        if (session.ExpiresAt <= ledger.Now)
+        {
+            return await Ended(context, session, OnBehalfSessionEndReason.LifetimeExceeded);
+        }
+
+        return await ResolveGrant(context, session, actor!, settings);
+    }
+
+    async Task<OnBehalfStartStatus?> StartRefusal(HttpContext context, ClientPrincipal actor)
+    {
+        if (!await ends.IsAvailable(context.RequestAborted))
+        {
+            return OnBehalfStartStatus.Unavailable;
+        }
+
+        if (!cookies.TryRead(context, out var existing))
+        {
+            return null;
+        }
+
+        var end = await ends.Find(existing.SessionId, context.RequestAborted);
+        if (end.Status == OnBehalfEndLookupStatus.Unavailable)
+        {
+            return OnBehalfStartStatus.Unavailable;
+        }
+
+        if (end.Status == OnBehalfEndLookupStatus.Ended || existing.ExpiresAt <= ledger.Now)
+        {
+            return null;
         }
 
         if (existing.Actor.Is(actor))
         {
-            return false;
+            return OnBehalfStartStatus.Conflict;
         }
 
         // A session somebody else left behind on this browser is not this actor's to keep or to be blocked by. It
         // ends, and the application hears so, before this actor's own session starts.
         await EndSession(context, existing, OnBehalfSessionEndReason.ActorChanged);
-        return true;
+        return null;
     }
 
     /// <summary>
@@ -338,18 +363,26 @@ public sealed class OnBehalfSessions(
     {
         OnBehalfSessionCookie.Delete(context);
         ExpireIdentityState(context);
+        ledger.Forget(session.SessionId);
 
         // Only the call that ends the session notifies, so concurrent requests discovering the same revoked grant tell
         // the application once. The notification outlives the request that triggered it: an actor closing the tab is
         // not a reason for the application never to hear the session ended.
-        if (!ledger.TryMarkEnded(session.SessionId, reason, session.ExpiresAt))
+        var endedAt = ledger.Now;
+        if (!await ends.TryRecordEnd(session, reason, endedAt, CancellationToken.None))
         {
             return OnBehalfEndStatus.Ended;
         }
 
         logger.SessionEnded(session.SessionId, reason.ToWireValue());
-        return await notifier.Ended(session, reason, ledger.Now, CancellationToken.None)
-            ? OnBehalfEndStatus.Ended
-            : OnBehalfEndStatus.EndedWithoutNotification;
+        var acknowledged = await notifier.Ended(session, reason, endedAt, CancellationToken.None);
+        await ends.Completed(session.SessionId, acknowledged, CancellationToken.None);
+        if (acknowledged)
+        {
+            return OnBehalfEndStatus.Ended;
+        }
+
+        logger.SessionEndRetryScheduled(session.SessionId);
+        return OnBehalfEndStatus.EndedWithoutNotification;
     }
 }

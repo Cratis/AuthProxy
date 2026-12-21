@@ -27,17 +27,14 @@ public sealed class ForwardedIdentitySigningConfigurationValidator : IValidateOp
             var path = $"{C.AuthProxy.SectionKey}:Services:{serviceName}";
             var key = Validate(service.ForwardedIdentity, path, failures);
             if (key is null) continue;
-            foreach (var existing in services)
-            {
-                if (SharesMaterialOrV2KeyId(existing.Key, key) && !IsAlias(existing.Key, key, existing.Service.Backend, service.Backend))
-                {
-                    failures.Add($"{existing.Path}:ForwardedIdentity; {path}:ForwardedIdentity");
-                }
-            }
+            failures.AddRange(services.Where(existing => ConflictsWithService(existing, key, service)).Select(existing => $"{existing.Path}:ForwardedIdentity; {path}:ForwardedIdentity"));
             services.Add((key, path, service));
         }
         return services;
     }
+
+    static bool ConflictsWithService((ForwardedIdentitySigningKey Key, string Path, C.Service Service) existing, ForwardedIdentitySigningKey key, C.Service service) =>
+        SharesMaterialOrV2KeyId(existing.Key, key) && !IsAlias(existing.Key, key, existing.Service.Backend, service.Backend);
 
     static void ValidateTenantSelection(C.AuthProxy options, List<(ForwardedIdentitySigningKey Key, string Path, C.Service Service)> services, List<string> failures)
     {
@@ -84,21 +81,22 @@ public sealed class ForwardedIdentitySigningConfigurationValidator : IValidateOp
         address = null!;
 
         // DNS-discovered replicas do not identify a single destination that can establish alias ownership.
-        if (backend?.StickyRouting?.Enabled == true || !Uri.TryCreate(backend?.BaseUrl, UriKind.Absolute, out var parsed)) return false;
-        if (parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps) return false;
-        if (!parsed.IsWellFormedOriginalString() || parsed.Query.Length != 0 || parsed.Fragment.Length != 0) return false;
+        if (backend?.StickyRouting?.Enabled == true) return false;
+        if (!Uri.TryCreate(backend?.BaseUrl, UriKind.Absolute, out var parsed)) return false;
+        if (!IsHttp(parsed) || !IsPlainAddress(parsed)) return false;
         address = parsed;
         return true;
     }
 
+    static bool IsHttp(Uri uri) => uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps;
+
+    static bool IsPlainAddress(Uri uri) => uri.IsWellFormedOriginalString() && uri.Query.Length == 0 && uri.Fragment.Length == 0;
+
     static bool IsOwnBackend(ForwardedIdentitySigningKey service, ForwardedIdentitySigningKey tenant, C.ServiceEndpoint? backend, string endpoint)
     {
-        if (!string.Equals(service.Audience, tenant.Audience, StringComparison.Ordinal) ||
-            !TryGetBackendAddress(backend, out var backendUri) ||
-            !Uri.TryCreate(endpoint, UriKind.Absolute, out var endpointUri))
-        {
-            return false;
-        }
+        if (!string.Equals(service.Audience, tenant.Audience, StringComparison.Ordinal)) return false;
+        if (!TryGetBackendAddress(backend, out var backendUri)) return false;
+        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var endpointUri)) return false;
 
         // Selection options have no service reference: only the configured backend origin and path scope establish ownership.
         if (!SameOrigin(backendUri, endpointUri)) return false;
