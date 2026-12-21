@@ -62,10 +62,12 @@ static class LinkConfirmingAccount
     }
 
     /// <summary>
-    /// Reads the confirming account for the exchange payload; older protected states do not carry it.
+    /// Reads the confirming account for the exchange payload.
     /// </summary>
     /// <param name="challenge">The round-tripped challenge properties.</param>
-    /// <returns>The wire fields for the confirming account, or <see langword="null"/> for a legacy exchange.</returns>
+    /// <returns>
+    /// The wire fields for the confirming account, or <see langword="null"/> when none was recorded, in which case the exchange is refused.
+    /// </returns>
     internal static Dictionary<string, string>? Read(AuthenticationProperties challenge)
     {
         if (challenge.GetString(UserIdKey) is not { } userId || challenge.GetString(IdentityProviderKey) is not { } identityProvider)

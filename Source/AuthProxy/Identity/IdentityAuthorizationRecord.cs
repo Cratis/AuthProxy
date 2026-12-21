@@ -56,4 +56,7 @@ internal sealed record IdentityAuthorizationRecord
     /// <see langword="null"/> when no service had a role source. Missing in version 2 records.
     /// </summary>
     public string? RolesDigest { get; init; }
+
+    /// <summary>Gets or initializes the account's identity epoch when this record was issued.</summary>
+    public string? Epoch { get; init; }
 }
