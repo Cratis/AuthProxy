@@ -12,9 +12,17 @@ namespace Cratis.AuthProxy.Links;
 /// </summary>
 static class LinkConfirmingAccount
 {
-    const string StatePrefix = "Cratis.AuthProxy.LinkConfirmingAccount.";
+    /// <summary>
+    /// The challenge property holding the confirming account's user id.
+    /// </summary>
     internal const string UserIdKey = StatePrefix + "UserId";
+
+    /// <summary>
+    /// The challenge property holding the confirming account's identity provider.
+    /// </summary>
     internal const string IdentityProviderKey = StatePrefix + "IdentityProvider";
+
+    const string StatePrefix = "Cratis.AuthProxy.LinkConfirmingAccount.";
     const string ProviderKey = StatePrefix + "ProviderKey";
     const string IssuerKey = StatePrefix + "Issuer";
     const string SignInProviderKey = StatePrefix + "SignInProvider";
