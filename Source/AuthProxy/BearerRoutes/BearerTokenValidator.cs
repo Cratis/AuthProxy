@@ -176,6 +176,7 @@ public sealed class BearerTokenValidator(IBearerIssuerMetadata metadata) : IBear
             Issuer = issuer,
             SenderConstraint = senderConstraint,
             Resource = MatchedResource(route, claims),
+            VerifiedClaims = claims,
         };
     }
 

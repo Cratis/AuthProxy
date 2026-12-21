@@ -13,7 +13,7 @@ public class when_both_kinds_of_credential_arrive_on_the_same_path : given_a_cre
     async Task Because()
     {
         Validator.Validate(Arg.Any<HttpRequest>(), Arg.Any<ResolvedBearerRoute>(), Arg.Any<CancellationToken>())
-            .Returns(BearerTokenValidation.Success(new ClaimsPrincipal(new ClaimsIdentity("external")), "tenant-a"));
+            .Returns(BearerTokenValidation.Success(new ClaimsPrincipal(new ClaimsIdentity("external")), "tenant-a") with { VerifiedClaims = [] });
         _personalAccessTokens = [.. Enumerable.Range(0, Rounds).Select(_ => Request(CombinedPath, "GET", $"Bearer {Pat()}"))];
         _accessTokens = [.. Enumerable.Range(0, Rounds).Select(_ => Request(CombinedPath, "GET", $"Bearer {JwtLikeToken}"))];
         await Task.WhenAll(_personalAccessTokens.Concat(_accessTokens).Select(_ => Task.Run(() => Middleware.InvokeAsync(_))));

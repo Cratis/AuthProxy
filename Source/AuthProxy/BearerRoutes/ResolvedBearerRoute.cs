@@ -53,4 +53,7 @@ public sealed record ResolvedBearerRoute(
     public string IdentityProvider => string.IsNullOrWhiteSpace(Route.IdentityProvider)
         ? C.BearerRoute.DefaultIdentityProvider
         : Route.IdentityProvider;
+
+    /// <summary>Gets the options snapshot that resolved this route and its destination, when available.</summary>
+    internal C.AuthProxy? OptionsSnapshot { get; init; }
 }

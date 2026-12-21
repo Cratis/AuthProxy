@@ -19,15 +19,18 @@ public class when_a_token_names_a_rehearsal
     const string Rehearsal = "preview";
 
     [Theory]
-    [InlineData("v2")]
-    [InlineData(null)]
-    public async Task should_refuse_without_forwarding_when_the_target_cannot_carry_the_rehearsal(string? signingVersion)
+    [InlineData("v2", "scope")]
+    [InlineData(null, "scope")]
+    [InlineData("v2", "role")]
+    [InlineData("v2", "roles")]
+    [InlineData("v2", "deployment")]
+    public async Task should_refuse_without_forwarding_when_the_target_cannot_carry_the_rehearsal(string? signingVersion, string selector)
     {
         using var gate = CreateGate(signingVersion);
         await using var body = new MemoryStream();
         gate.Http.Response.Body = body;
 
-        await InvokeWithRehearsal(gate);
+        await InvokeWithRehearsal(gate, selector);
 
         Assert.Equal(StatusCodes.Status403Forbidden, gate.Http.Response.StatusCode);
         await gate.Forwarder.DidNotReceiveWithAnyArgs().Forward(default!, default!, default);
@@ -39,8 +42,12 @@ public class when_a_token_names_a_rehearsal
         Assert.Equal("rehearsal_unsupported", error.RootElement.GetProperty("error").GetString());
     }
 
-    [Fact]
-    public async Task should_forward_the_rehearsal_header_to_a_v1_target()
+    [Theory]
+    [InlineData("scope")]
+    [InlineData("role")]
+    [InlineData("roles")]
+    [InlineData("deployment")]
+    public async Task should_forward_the_rehearsal_header_to_a_v1_target(string selector)
     {
         using var gate = CreateGate("v1");
         var options = Substitute.For<IOptionsMonitor<C.AuthProxy>>();
@@ -56,7 +63,7 @@ public class when_a_token_names_a_rehearsal
             await new BearerRouteHeadersTransform().ApplyAsync(new RequestTransformContext { HttpContext = context, ProxyRequest = outbound });
         });
 
-        await InvokeWithRehearsal(gate);
+        await InvokeWithRehearsal(gate, selector);
 
         Assert.Equal(Rehearsal, Assert.Single(outbound.Headers.GetValues(Headers.Rehearsal)));
     }
@@ -69,11 +76,28 @@ public class when_a_token_names_a_rehearsal
         return gate;
     }
 
-    static Task InvokeWithRehearsal(OAuthGrantGate gate)
+    static Task InvokeWithRehearsal(OAuthGrantGate gate, string selector)
     {
+        if (selector == "deployment")
+        {
+            gate.Route.Rehearsals = new() { ClaimType = selector };
+            gate.Route.ClaimMappings = new Dictionary<string, string> { ["Deployment"] = "projected_deployment" };
+        }
+
         var selectionLock = Substitute.For<IRehearsalSelectionLock>();
         selectionLock.IsOpen.Returns(true);
         gate.Http.Request.Method = HttpMethods.Post;
-        return gate.Invoke(gate.Mint(claims => claims["scope"] = $"read rehearsal:{Rehearsal}"), selectionLock);
+        var token = gate.Mint(claims =>
+        {
+            claims[selector] = selector switch
+            {
+                "deployment" => Rehearsal,
+                "role" => $"rehearsal:{Rehearsal}",
+                "roles" => new[] { "reader", $"rehearsal:{Rehearsal}" },
+                _ => $"read rehearsal:{Rehearsal}",
+            };
+            claims["projected_deployment"] = "other-preview";
+        });
+        return gate.Invoke(token, selectionLock);
     }
 }

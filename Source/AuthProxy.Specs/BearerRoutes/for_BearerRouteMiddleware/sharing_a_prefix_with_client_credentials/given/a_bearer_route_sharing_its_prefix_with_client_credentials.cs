@@ -85,7 +85,7 @@ public abstract class a_bearer_route_sharing_its_prefix_with_client_credentials 
         Validator = Substitute.For<IBearerTokenValidator>();
         Validator.Validate(Arg.Any<HttpRequest>(), Arg.Any<ResolvedBearerRoute>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => callInfo.Arg<HttpRequest>().Headers.Authorization.ToString() == $"Bearer {ValidExternalToken}"
-                ? BearerTokenValidation.Success(new ClaimsPrincipal(new ClaimsIdentity("external")), "tenant", null)
+                ? BearerTokenValidation.Success(new ClaimsPrincipal(new ClaimsIdentity("external")), "tenant", null) with { VerifiedClaims = [] }
                 : BearerTokenValidation.Refused(BearerTokenValidationStatus.Invalid, "stub"));
 
         var accessPolicy = Substitute.For<IAccessPolicy>();

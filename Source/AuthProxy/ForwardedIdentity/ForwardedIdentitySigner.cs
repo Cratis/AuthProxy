@@ -31,7 +31,9 @@ public sealed class ForwardedIdentitySigner(IOptionsMonitor<C.AuthProxy> config,
     public ForwardedIdentitySigningOutcome Sign(HttpRequestMessage request, ForwardedIdentitySigningTarget target)
     {
         request.Headers.Remove(Headers.ForwardedIdentitySignature);
-        var settings = Settings(target);
+        var settings = request.Options.TryGetValue(ForwardedIdentitySigningSnapshot.OptionsKey, out var snapshot)
+            ? snapshot.Settings
+            : Settings(target);
         if (settings is null) return ForwardedIdentitySigningOutcome.NotConfigured;
         if (settings.Version != "v1") return SignV2(request, target, settings);
         if (!ForwardedIdentityCanonicalInput.IsIdentityBearing(request)) return ForwardedIdentitySigningOutcome.NotIdentityBearing;

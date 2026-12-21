@@ -13,7 +13,7 @@ namespace Cratis.AuthProxy.Rehearsals;
 /// They are written only for a service that signs forwarded identity with the HMAC proof (<c language="text">v1</c>):
 /// AuthProxy then signs the request with that proof's <c language="text">v3</c> extension, which covers all three. A service
 /// that is not signed, or that is signed with the <c language="text">v2</c> ES256 proof, which has no version covering them,
-/// could not tell them from a forgery, so it is not sent them at all and runs the request in production.
+/// could not tell them from a forgery, so AuthProxy never sends them to that service.
 /// </remarks>
 public static class RehearsalHeaders
 {

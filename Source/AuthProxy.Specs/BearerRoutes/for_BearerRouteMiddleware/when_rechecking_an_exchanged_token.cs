@@ -57,7 +57,7 @@ public class when_rechecking_an_exchanged_token : Specification
         verifier.VerifyAsync(Tenant, Arg.Any<string?>()).Returns(true);
         var validator = Substitute.For<IBearerTokenValidator>();
         validator.Validate(Arg.Is<HttpRequest>(_ => _.Headers.Authorization == "Bearer " + _exchangedToken), Arg.Any<ResolvedBearerRoute>(), Arg.Any<CancellationToken>())
-            .Returns(call => BearerTokenValidation.Success(new ClaimsPrincipal(new ClaimsIdentity("Bearer")), Tenant) with { Issuer = call.Arg<ResolvedBearerRoute>().Issuers[0] });
+            .Returns(call => BearerTokenValidation.Success(new ClaimsPrincipal(new ClaimsIdentity("Bearer")), Tenant) with { VerifiedClaims = [], Issuer = call.Arg<ResolvedBearerRoute>().Issuers[0] });
         var introspector = Substitute.For<IBearerTokenIntrospector>();
         introspector.Introspect(_exchangedToken, Arg.Any<BearerTokenValidation>(), Arg.Any<ResolvedBearerIssuer>(), Arg.Any<CancellationToken>()).Returns(_ => _activity);
         var policy = Substitute.For<IAccessPolicy>();

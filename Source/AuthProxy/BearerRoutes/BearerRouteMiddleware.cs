@@ -98,12 +98,14 @@ public class BearerRouteMiddleware(
 
         if (BearerRouteTable.TryMatchResourceMetadata(context.Request.Path, current, out var metadataRoute))
         {
+            context.Items[BearerRouteDefaults.OptionsSnapshotItemKey] = current;
             await ServeResourceMetadata(context, metadataRoute);
             return;
         }
 
         if (BearerRouteTable.TryMatch(context.Request.Path, current, out var route))
         {
+            context.Items[BearerRouteDefaults.OptionsSnapshotItemKey] = current;
             await Authenticate(context, route, current);
             return;
         }
@@ -144,6 +146,9 @@ public class BearerRouteMiddleware(
         && Uri.TryCreate($"http://{context.Request.Host}/", UriKind.Absolute, out var uri)
         && uri.IsLoopback;
 
+    static bool CanForwardRehearsal(BearerTokenValidation validation, C.AuthProxy current, string serviceName) =>
+        validation.VerifiedClaims is not null && RehearsalHeaders.AreForwardedTo(current.Services[serviceName]);
+
     BearerForwardedIdentity? ChooseRehearsal(HttpContext context, ResolvedBearerRoute route, C.AuthProxy current, BearerTokenValidation validation, BearerForwardedIdentity? identity)
     {
         if (identity is null)
@@ -153,15 +158,23 @@ public class BearerRouteMiddleware(
 
         // A client that is not a browser never names its rehearsal in a header: the token or the client registration
         // does, and a token naming one that cannot be honored is refused rather than run in production.
-        var claims = validation.Principal!.Claims.Select(_ => (_.Type, _.Value));
-        var rehearsal = CredentialRehearsals.ForBearerToken(claims, identity.Scopes, identity.ClientId, route.Route, current.Rehearsals, selectionLock?.IsOpen == true);
-        var refusal = rehearsal.Refusal;
-        if (rehearsal.Rehearsal is not null && !RehearsalHeaders.AreForwardedTo(current.Services[route.ServiceName]))
+        var settings = route.Route.Rehearsals ?? new C.BearerRouteRehearsals();
+        var hasTokenSelector = !string.IsNullOrEmpty(settings.ClaimType) || !string.IsNullOrEmpty(settings.ScopePrefix);
+        if (hasTokenSelector && validation.VerifiedClaims is null)
         {
-            refusal = "rehearsal_unsupported";
+            MachineResponse.RehearsalUnsupported(context);
+            return null;
         }
 
-        if (refusal is not null)
+        var claims = (validation.VerifiedClaims ?? []).Select(_ => (_.Type, _.Value));
+        var rehearsal = CredentialRehearsals.ForBearerToken(claims, identity.Scopes, identity.ClientId, route.Route, current.Rehearsals, selectionLock?.IsOpen == true);
+        if (rehearsal.Rehearsal is not null && !CanForwardRehearsal(validation, current, route.ServiceName))
+        {
+            MachineResponse.RehearsalUnsupported(context);
+            return null;
+        }
+
+        if (rehearsal.Refusal is { } refusal)
         {
             context.Response.Headers.CacheControl = "no-store";
             MachineResponse.Write(context, StatusCodes.Status403Forbidden, refusal);
