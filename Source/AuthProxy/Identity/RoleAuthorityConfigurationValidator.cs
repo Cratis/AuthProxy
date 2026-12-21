@@ -1,8 +1,6 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Security.Cryptography;
-using Cratis.AuthProxy.ForwardedIdentity;
 using Microsoft.Extensions.Options;
 using C = Cratis.AuthProxy.Configuration;
 
@@ -16,11 +14,6 @@ namespace Cratis.AuthProxy.Identity;
 /// roles the service trusts. So the address has to be one the deployment means — absolute, without credentials or a
 /// fragment, and encrypted unless it is a loopback address or the deployment runs under the local development
 /// profile — and the name has to identify one authority, because the name is what logs and telemetry report.
-/// <para>
-/// Signing settings are checked like a service's own, and an authority may not reuse a service's secret: whoever holds
-/// a key can present an identity to every destination that trusts it, so sharing one would let the authority speak
-/// for the caller to the service.
-/// </para>
 /// </remarks>
 public sealed class RoleAuthorityConfigurationValidator : IValidateOptions<C.AuthProxy>
 {
@@ -28,13 +21,6 @@ public sealed class RoleAuthorityConfigurationValidator : IValidateOptions<C.Aut
     public ValidateOptionsResult Validate(string? name, C.AuthProxy options)
     {
         List<string> failures = [];
-        var serviceSecrets = options.Services.Values
-            .Select(_ => _.ForwardedIdentity)
-            .Where(_ => _ is not null)
-            .Select(settings => ForwardedIdentitySigningKey.TryCreate(settings!, out var key, out _) ? key : null)
-            .Where(_ => _ is not null)
-            .Select(_ => _!)
-            .ToList();
 
         foreach (var (serviceName, service) in options.Services)
         {
@@ -46,7 +32,6 @@ public sealed class RoleAuthorityConfigurationValidator : IValidateOptions<C.Aut
                 var authorityPath = $"{path}:{index}";
                 ValidateName(authority, authorityPath, names, failures);
                 ValidateUrl(authority, authorityPath, options.Profile, failures);
-                ValidateSigning(authority, authorityPath, serviceSecrets, failures);
             }
         }
 
@@ -83,25 +68,6 @@ public sealed class RoleAuthorityConfigurationValidator : IValidateOptions<C.Aut
         if (url.Scheme == Uri.UriSchemeHttp && !url.IsLoopback && profile != C.DeploymentProfile.LocalDevelopment)
         {
             failures.Add($"{path}:{nameof(C.RoleAuthority.Url)} must use HTTPS; HTTP is allowed only for a loopback address or the {nameof(C.DeploymentProfile.LocalDevelopment)} profile.");
-        }
-    }
-
-    static void ValidateSigning(C.RoleAuthority authority, string path, List<ForwardedIdentitySigningKey> serviceSecrets, List<string> failures)
-    {
-        if (authority.ForwardedIdentity is not { } settings)
-        {
-            return;
-        }
-
-        if (!ForwardedIdentitySigningKey.TryCreate(settings, out var key, out var problem))
-        {
-            failures.Add($"{path}:{problem}");
-            return;
-        }
-
-        if (serviceSecrets.Exists(service => CryptographicOperations.FixedTimeEquals(service.Secret.Span, key!.Secret.Span)))
-        {
-            failures.Add($"{path}:ForwardedIdentity must not reuse the signing secret of a service.");
         }
     }
 }

@@ -49,4 +49,12 @@ interface IInviteCompletion
     /// otherwise <see langword="false"/>, meaning the browser continues toward its return URL.
     /// </returns>
     bool TryResolveLobbyRedirect(HttpContext context, string inviteToken, out string lobbyRedirectUrl);
+
+    /// <summary>
+    /// Resolves the safe same-site landing destination the invitation token names, when the feature is configured.
+    /// </summary>
+    /// <param name="inviteToken">The completed invitation capability.</param>
+    /// <param name="landingDestination">The same-site relative landing destination when one applies.</param>
+    /// <returns><see langword="true"/> when the token names a safe landing destination; otherwise <see langword="false"/>.</returns>
+    bool TryResolveLandingDestination(string inviteToken, out string landingDestination);
 }

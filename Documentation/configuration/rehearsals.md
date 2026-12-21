@@ -160,10 +160,11 @@ AuthProxy stores nothing and passes the reason through, so the page can tell the
 HTTP/1.1 403 Forbidden
 Content-Type: application/json
 
-{ "refusal": "not-available", "error": "not-available" }
+{ "refusal": "not-available", "error": "not-allowed" }
 ```
 
-`error` repeats the reason for clients that read the earlier `{ "error": ... }` form. Read `refusal`.
+`error` retains the earlier value: `not-allowed` if the application refuses, or `disabled-by-operator` if
+AuthProxy's operator lock is closed. Read `refusal` for the specific reason.
 
 | Refusal | Who decided | Meaning |
 | --- | --- | --- |
@@ -171,7 +172,7 @@ Content-Type: application/json
 | `forbidden` | The application | The user does not satisfy the rehearsal's authorization. The application owner decides. Also answered when the application refused without a reason, answered `401`, or gave a reason that is not a lowercase word with hyphens. |
 | `switching-not-allowed` | The application | The application does not allow rehearsal switching. An application that does not map the endpoint (`404`) allows none. |
 | `undeclared` | The application | The application does not declare the rehearsal. |
-| `operator-lock-closed` | AuthProxy | The [operator lock](#open-the-operator-lock) is closed. AuthProxy does not ask the application. |
+| `operator-lock-closed` | AuthProxy | The [operator lock](#open-the-operator-lock) is closed. This is the refusal for the `disabled-by-operator` switching status. AuthProxy does not ask the application. |
 
 The application can also answer `403` with `{ "refusal": "..." }`. Any other reason the application gives in the same
 shape is passed through unchanged.
@@ -220,7 +221,7 @@ Content-Type: application/json
 
 AuthProxy confirms the user's override permission in the selected rehearsal, or in production, the same way as a
 selection. With `narrow` or `widen` it stores the overrides in the sealed `.cratis-availability-overrides` cookie, bound to
-the account. With `none` it answers `403` with `{ "refusal": "not-allowed" }`. When the application refuses the selected
+the account. With `none` it answers `403` with `{ "refusal": "not-allowed", "error": "not-allowed" }`. When the application refuses the selected
 rehearsal itself, or the operator lock is closed, the refusal is passed through as for a
 [selection](#select-a-rehearsal). To clear the overrides, post `{ "overrides": null }`.
 

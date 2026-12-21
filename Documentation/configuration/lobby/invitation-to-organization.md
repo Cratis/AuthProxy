@@ -34,6 +34,12 @@ destination let the user continue directly into the application instead of being
 If the tenant values differ, or AuthProxy cannot observe both values, the invitation selects Lobby when its frontend
 is configured. The matching-tenant enum does not change those rows of the shared routing matrix.
 
+After an invitation completes, AuthProxy invalidates the account's remembered identity across tenants. To
+invalidate it on every replica, register a shared `IDistributedCache` (for example, Redis) in the host. With
+the default in-memory implementation, invalidation is per replica. If the store is unavailable, the affected
+replica resolves identity again instead of reusing an earlier answer and retries a failed invalidation when
+that account next resolves there.
+
 ## Signed-in people and other organizations
 
 Staging (step 2) and completion (step 6) are refused only when the request itself addresses another tenant: through
@@ -83,6 +89,7 @@ is the Lobby's scope, which no selected organization ever names.
 | `TenantClaim` | `string` | Claim in the invite token that contains the tenant ID observed for routing. Equality with the resolved tenant does not identify the invitation issuer. |
 | `MatchingTenantInvitationDestination` | `InvitationCompletionDestination` | Destination for matching tenant values. `ReturnUrl` is the default; use `Lobby` to select `Lobby.Frontend.BaseUrl`. |
 | `EmailClaim` | `string` | Claim in the invite token that contains the invited email. Required by the signed protocol. |
+| `LandingDestinationClaim` | `string` | Optional claim in the invite token that names a same-site relative path (plain printable ASCII, no percent-encoding, no fragment, not under `/invite` or `/.cratis`) to land on after a successful completion instead of the return URL. The Lobby still takes precedence. Empty (default) disables it. See [Landing destination](index.md#landing-destination). |
 | `RequireVerifiedEmail` | `bool` | Defaults to `false`. When `true`, the account that accepts the invitation must prove ownership of the invited address (see [Binding the invitation to its recipient](#binding-the-invitation-to-its-recipient)). Requires `EmailClaim`. |
 | `Attestation.Issuer` | `string` | Exact issuer the invitation authority validates. |
 | `Attestation.Audience` | `string` | Exact invitation-authority audience. |
