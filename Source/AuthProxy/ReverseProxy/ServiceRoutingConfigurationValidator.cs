@@ -60,6 +60,11 @@ public class ServiceRoutingConfigurationValidator : IValidateOptions<C.AuthProxy
         {
             yield return $"Service '{serviceName}' sets StripPathPrefix but declares no PathPrefix to strip.";
         }
+
+        if (service.Tenantless && (!declaresRouting || service.Default))
+        {
+            yield return $"Service '{serviceName}' is Tenantless but is not reached only through its own Hosts or PathPrefix. A tenantless service serves people without an organization, so it must not take the catch-all routes: declare Hosts or a PathPrefix, and do not set Default.";
+        }
     }
 
     static bool HasNoTarget(C.Service service) => service.Backend is null && service.Frontend is null;

@@ -24,6 +24,14 @@ public static class OnBehalfServiceCollectionExtensions
         builder.Services.AddSingleton<IOnBehalfSessionProtector, OnBehalfSessionProtector>();
         builder.Services.AddSingleton<OnBehalfSessionCookie>();
         builder.Services.AddSingleton<OnBehalfSessionLedger>();
+        builder.Services.AddSingleton<LocalOnBehalfSessionEnds>();
+        builder.Services.AddSingleton<RedisOnBehalfSessionEnds>();
+        builder.Services.AddSingleton<IOnBehalfSessionEnds>(services =>
+            services.GetRequiredService<IOptions<Configuration.AuthProxy>>().Value.OnBehalf?.SessionStore == Configuration.OnBehalfSessionStore.Redis
+                ? services.GetRequiredService<RedisOnBehalfSessionEnds>()
+                : services.GetRequiredService<LocalOnBehalfSessionEnds>());
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, OnBehalfEndNotificationRetries>());
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, OnBehalfSessionStoreStartupReport>());
         builder.Services.AddSingleton<IOnBehalfAttestations, OnBehalfAttestations>();
         builder.Services.AddSingleton<IOnBehalfGrants, OnBehalfGrants>();
         builder.Services.AddSingleton<IOnBehalfSessionNotifier, OnBehalfSessionNotifier>();

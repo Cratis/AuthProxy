@@ -29,6 +29,7 @@ public class and_the_login_has_a_verified_address : Specification
             "github"));
         _properties = new();
         _properties.Items[LinkMiddleware.LinkTokenPropertyKey] = "one-time-token";
+        _properties.WithConfirmingAccount();
     }
 
     async Task Because() => _result = await _exchanger.Exchange(_principal, _properties, "github");
