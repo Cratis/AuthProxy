@@ -48,14 +48,46 @@ public class ApplicationEnvironment(IConfiguration configuration)
         var filePath = configuration[$"{ApplicationContractKeys.EnvironmentKey}:{key}{ApplicationContractKeys.FileSuffix}"];
         if (!string.IsNullOrWhiteSpace(filePath))
         {
-            return ReadFile(filePath, key) ?? throw new ApplicationContractException(
-                $"Environment '{Name}': the file '{filePath}' named for key '{key}' does not exist or is empty.");
+            return ReadNamedFile(filePath, key);
         }
 
         var directory = SecretsDirectory;
         if (!string.IsNullOrWhiteSpace(directory))
         {
             return ReadFile(Path.Combine(directory, key), key);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Finds the value of a key where an empty value must not read as no value, such as a switch for a security check.
+    /// </summary>
+    /// <param name="key">The flat environment key.</param>
+    /// <returns>The value, or <see langword="null"/> only when no source holds the key at all.</returns>
+    /// <exception cref="ApplicationContractException">Thrown when the first source that holds the key holds it empty, or a file cannot be read.</exception>
+    /// <remarks>
+    /// The sources are looked up in the same order as <see cref="Find"/>, and the first one that holds the key
+    /// decides: an empty value there is refused rather than passed over to a source below it.
+    /// </remarks>
+    public string? FindStrict(string key)
+    {
+        var direct = configuration[$"{ApplicationContractKeys.EnvironmentKey}:{key}"];
+        if (direct is not null)
+        {
+            return direct.Length > 0 ? direct : throw EmptyValue(key);
+        }
+
+        var filePath = configuration[$"{ApplicationContractKeys.EnvironmentKey}:{key}{ApplicationContractKeys.FileSuffix}"];
+        if (!string.IsNullOrWhiteSpace(filePath))
+        {
+            return ReadNamedFile(filePath, key);
+        }
+
+        var directory = SecretsDirectory;
+        if (!string.IsNullOrWhiteSpace(directory) && File.Exists(Path.Combine(directory, key)))
+        {
+            return ReadFile(Path.Combine(directory, key), key) ?? throw EmptyValue(key);
         }
 
         return null;
@@ -94,4 +126,11 @@ public class ApplicationEnvironment(IConfiguration configuration)
     }
 
     static string Or(string? value, string fallback) => string.IsNullOrWhiteSpace(value) ? fallback : value;
+
+    string ReadNamedFile(string filePath, string key) =>
+        ReadFile(filePath, key) ?? throw new ApplicationContractException(
+            $"Environment '{Name}': the file '{filePath}' named for key '{key}' does not exist or is empty.");
+
+    ApplicationContractException EmptyValue(string key) =>
+        new($"Environment '{Name}': key '{key}' is set but empty.");
 }

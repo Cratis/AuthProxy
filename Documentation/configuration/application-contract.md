@@ -120,6 +120,7 @@ settings of the application's own Ante. They map onto [`Cratis:AuthProxy:Invite`
 | `onboarding.subjectAlreadyExistsUrl` | `Invite:SubjectAlreadyExistsUrl` | no |
 | `onboarding.tenantClaim` | `Invite:TenantClaim` (default `tenant_id`) | no |
 | `onboarding.emailClaim` | `Invite:EmailClaim` (default `email`) | no |
+| `onboarding.requireVerifiedEmail` | `Invite:RequireVerifiedEmail` (`true` turns it on; `false` leaves it as configured) | no |
 | `onboarding.attestation.lifetimeSeconds` | `Invite:Attestation:Lifetime` (10 to 60) | no |
 | `onboarding.expectedAccountCheck` | `SignIn:ExpectedAccount` (`TrustInvitationIssuer`, with `onboarding.issuer` and `onboarding.audience`) | no |
 
@@ -127,7 +128,29 @@ Set `onboarding.expectedAccountCheck` to `true` to switch the [expected-account
 check](account-hand-off.md#check-the-account-that-came-back) on. The hand-off and the invitation come from the
 same Ante, so the check verifies its envelopes with the invitation issuer already configured above — there is
 no second key to supply. Omit the key, or set it to `false`, and no envelope is accepted and no sign-in is
-constrained. A value that is neither `true` nor `false` fails with an error naming the key.
+constrained. A value that is neither `true` nor `false`, including an empty one, fails with an error naming the key.
+
+Set `onboarding.requireVerifiedEmail` to `true` to bind each invitation to its recipient: when a person accepts an
+invitation, AuthProxy accepts only a sign-in whose verified email equals the invited address (the invitation token's
+`onboarding.emailClaim` claim), and adds `email` and `email_verified=true` to the completion attestation. Ordinary
+sign-in is not affected. Turn it on whenever Ante requires recipient email evidence
+(`Ante__Invitations__Exchange__RequireRecipientEmailEvidence`); otherwise Ante refuses every attested completion.
+
+It needs sign-in providers that report a verified email, which is a configuration requirement:
+
+- An OpenID Connect provider must send `email_verified` for the address.
+- A GitHub provider needs its verified-email lookup. GitHub's user information alone does not establish a verified
+  email, so for an invitation AuthProxy asks GitHub's email endpoint for the account's single verified primary address.
+  That takes a `verifiedEmailEndpoint` (the contract's default is `https://api.github.com/user/emails`) and an access
+  token that may read the account's email addresses, which the `user:email` scope grants (in the contract's default `scopes`). It also needs `invitationCompletion`, which is on by default.
+  A GitHub provider that sets `scopes` without `user:email`, or is configured outside the contract without
+  `VerifiedEmailEndpoint`, reports no verified email, and every invitee who signs in with it is refused.
+
+A GitHub invitee whose verified primary address is not the invited one is refused.
+
+The key only turns binding on. Omit it, or set it to `false`, and the contract leaves `Invite:RequireVerifiedEmail` as
+it is configured elsewhere (off by default); it never turns off a binding configured directly. A value that is neither
+`true` nor `false`, including an empty one, fails with an error naming the key.
 
 With onboarding on, every provider also gets invitation completion: a canonical identity whose provider key is the
 lowercase identity and whose subject is `oid` for `EntraId`, `sub` otherwise (`sub` mapped from the GitHub user id).

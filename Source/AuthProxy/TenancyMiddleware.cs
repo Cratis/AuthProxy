@@ -53,6 +53,15 @@ public class TenancyMiddleware(
         // middleware resolves below is ever forwarded.
         SpoofableHeaders.Strip(context.Request.Headers);
 
+        // A tenantless service, such as the lobby, serves people who have no organization yet: it gets no tenant, so
+        // none is resolved, verified or forwarded, and lacking one is not a reason to refuse.
+        if (context.IsTenantlessService(config.CurrentValue))
+        {
+            context.Items[TenantIdItemKey] = string.Empty;
+            await next(context);
+            return;
+        }
+
         // 2. Resolve tenant. An on-behalf session acts in the tenant its grant was confirmed for, whatever the actor's
         // own claims or selection say — but never in a tenant the request itself addresses differently.
         string tenantId;

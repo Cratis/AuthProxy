@@ -148,6 +148,17 @@ public static class HttpContextExtensions
         AnonymousPaths.Matches(context.Request.Path, config);
 
     /// <summary>
+    /// Determines whether the request is routed to a service that is served without an organization
+    /// (<see cref="C.Service.Tenantless"/>).
+    /// </summary>
+    /// <param name="context">The <see cref="HttpContext"/> to evaluate.</param>
+    /// <param name="config">The auth proxy configuration declaring the services.</param>
+    /// <returns><see langword="true"/> if the request targets a tenantless service; otherwise <see langword="false"/>.</returns>
+    public static bool IsTenantlessService(this HttpContext context, C.AuthProxy config) =>
+        config.Services.Values.Any(service => service.Tenantless)
+        && ReverseProxy.ServiceRoutes.Resolve(context.Request, config)?.Service.Tenantless == true;
+
+    /// <summary>
     /// Determines whether the request is a browser navigating to a document, and therefore a request an
     /// HTML page is an answer to.
     /// </summary>

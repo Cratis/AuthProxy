@@ -17,11 +17,19 @@ namespace Cratis.AuthProxy.Authentication;
 /// prompt they declined. Whatever the cause, the recovery is the same — start a fresh sign-in — so every
 /// failure clears the transient handshake cookies (removing the very state that poisons retries) and
 /// redirects to the provider-selection page with a <see cref="SignInFailureReason"/> the page can show.
-/// The failure itself is logged with its scheme and message, so the operator still sees what the browser
-/// no longer does.
+/// The log records the scheme and a bounded reason without recording provider-supplied details.
 /// </remarks>
 public static class RemoteAuthenticationFailureHandler
 {
+    static readonly HashSet<string> _knownProtocolErrors = new(StringComparer.Ordinal)
+    {
+        "access_denied", "invalid_request", "unauthorized_client", "unsupported_response_type", "invalid_scope",
+        "server_error", "temporarily_unavailable", "invalid_client", "invalid_grant", "unsupported_grant_type",
+        "login_required", "consent_required", "interaction_required", "account_selection_required",
+        "invalid_request_uri", "invalid_request_object", "request_not_supported", "request_uri_not_supported",
+        "registration_not_supported"
+    };
+
     /// <summary>
     /// Handles a failed remote authentication round-trip (correlation failure, invalid state, provider
     /// error) by clearing the handshake cookies and redirecting to provider selection.
@@ -30,7 +38,7 @@ public static class RemoteAuthenticationFailureHandler
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     public static Task HandleRemoteFailure(RemoteFailureContext context)
     {
-        GetLogger(context.HttpContext).RemoteSignInFailed(context.Scheme.Name, context.Failure?.Message ?? "(unknown)");
+        GetLogger(context.HttpContext).RemoteSignInFailed(context.Scheme.Name, GetReasonCode(context.Failure));
         return Handle(context, context.Properties, SignInFailureReason.RemoteFailure);
     }
 
@@ -114,6 +122,19 @@ public static class RemoteAuthenticationFailureHandler
         context.Response.Redirect(location);
         context.HandleResponse();
     }
+
+    /// <summary>
+    /// Gets a bounded reason code for a remote failure. ASP.NET Core sets <c language="csharp">Data["error"]</c> on OAuth and OpenID Connect
+    /// protocol failures; only known protocol error codes are returned, never provider-supplied text.
+    /// </summary>
+    /// <param name="failure">The failure, if any.</param>
+    /// <returns>The protocol error code, the failure type name, or <c language="text">other</c>.</returns>
+    static string GetReasonCode(Exception? failure) => failure?.Data["error"] switch
+    {
+        null => failure?.GetType().Name ?? "other",
+        string error when _knownProtocolErrors.Contains(error) => error,
+        _ => "other"
+    };
 
     static ILogger GetLogger(HttpContext context) =>
         context.RequestServices

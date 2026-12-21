@@ -1,4 +1,4 @@
-# AuthProxy
+# Cratis AuthProxy
 
 ## Authentication and multi-tenancy gateway
 

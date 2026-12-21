@@ -61,6 +61,12 @@ public class BearerRoute
     public IList<string> Audiences { get; set; } = [];
 
     /// <summary>
+    /// Gets or sets whether a JWT must name exactly one audience. That audience must match a value in
+    /// <see cref="Audiences"/>. Defaults to <see langword="false"/>.
+    /// </summary>
+    public bool RequireSingleAudience { get; set; }
+
+    /// <summary>
     /// Gets or sets the scopes a token must carry, every one of them, to be accepted on this route. Leave empty to
     /// require none.
     /// </summary>

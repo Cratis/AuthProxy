@@ -1,6 +1,7 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Cratis.AuthProxy.ForwardedIdentity;
 using Cratis.AuthProxy.OnBehalfSessions;
 using Cratis.AuthProxy.Rehearsals;
 using Microsoft.Extensions.Options;
@@ -55,7 +56,7 @@ public class InjectIdentityHeadersTransform : RequestTransform
             context.ProxyRequest.Headers.Add(Headers.LegacyTenantId, tenant);
         }
 
-        ApplyRehearsal(context, service);
+        ApplyRehearsal(context);
 
         // Both backend contracts identify the destination, not a caller-supplied selector that may have
         // lost to an anonymous-path, query, or single-service catch-all route.
@@ -83,18 +84,13 @@ public class InjectIdentityHeadersTransform : RequestTransform
         context.ProxyRequest.SetMicrosoftIdentityHeaders(principal);
     }
 
-    static void ApplyRehearsal(RequestTransformContext context, string? service)
+    static void ApplyRehearsal(RequestTransformContext context)
     {
-        // Only to a service whose forwarded-identity proof covers the rehearsal; anything else runs in production.
         var httpContext = context.HttpContext;
-        if (!httpContext.TryGetForwardedRehearsal(out var rehearsal) || service is null)
+        if (httpContext.Features.Get<ForwardedIdentitySigningSnapshot>() is { } snapshot)
         {
-            return;
-        }
-
-        var config = httpContext.RequestServices?.GetService<IOptionsMonitor<C.AuthProxy>>()?.CurrentValue;
-        if (config is not null && config.Services.TryGetValue(service, out var selected) && RehearsalHeaders.AreForwardedTo(selected))
-        {
+            context.ProxyRequest.Options.Set(ForwardedIdentitySigningSnapshot.OptionsKey, snapshot);
+            httpContext.TryGetForwardedRehearsal(out var rehearsal);
             RehearsalHeaders.Apply(context.ProxyRequest.Headers, rehearsal);
         }
     }

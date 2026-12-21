@@ -58,6 +58,12 @@ public class LinkSubjectExchanger(
             return LinkExchangeResult.Failed;
         }
 
+        if (LinkConfirmingAccount.Read(properties) is not { } confirmingAccount)
+        {
+            logger.LinkConfirmingAccountMissing();
+            return LinkExchangeResult.Failed;
+        }
+
         var canonicalResolution = canonicalIdentityResolver?.Resolve(principal, scheme ?? principal?.Identity?.AuthenticationType)
             ?? CanonicalIdentityResolution.SanitizedLegacy(principal);
         if (!HasUsableIdentity(canonicalResolution))
@@ -73,7 +79,9 @@ public class LinkSubjectExchanger(
         }
 
         using var client = httpClientFactory.CreateClient();
-        using var request = BuildRequest(exchangeUrl, linkToken!, BuildPayload(canonicalResolution, subject, IdentityProviderOf(canonicalResolution, principal, scheme), principal));
+        var linkedLogin = (subject, IdentityProviderOf(canonicalResolution, principal, scheme));
+        var payload = BuildPayload(canonicalResolution, linkedLogin, principal, confirmingAccount);
+        using var request = BuildRequest(exchangeUrl, linkToken!, payload);
         return await Send(client, request, exchangeUrl);
     }
 
@@ -84,16 +92,20 @@ public class LinkSubjectExchanger(
             Content = payload
         };
 
-    static JsonContent BuildPayload(CanonicalIdentityResolution resolution, string subject, string identityProvider, ClaimsPrincipal? principal)
+    static JsonContent BuildPayload(
+        CanonicalIdentityResolution resolution,
+        (string Subject, string IdentityProvider) linkedLogin,
+        ClaimsPrincipal? principal,
+        Dictionary<string, string> confirmingAccount)
     {
-        var payload = new Dictionary<string, object?> { ["subject"] = subject };
+        var payload = new Dictionary<string, object?> { ["subject"] = linkedLogin.Subject };
         if (resolution.Identity is { } canonicalIdentity)
         {
             payload["providerKey"] = canonicalIdentity.ProviderKey;
             payload["issuer"] = canonicalIdentity.NormalizedIssuer;
         }
 
-        payload["identityProvider"] = identityProvider;
+        payload["identityProvider"] = linkedLogin.IdentityProvider;
         if (principal is not null)
         {
             var email = InvitationClaimReader.ResolveAuthenticatedEmail(principal);
@@ -106,6 +118,9 @@ public class LinkSubjectExchanger(
                 }
             }
         }
+
+        payload["version"] = 2;
+        payload["confirmingAccount"] = confirmingAccount;
 
         return JsonContent.Create(payload, options: JsonSerializerOptions.Web);
     }
