@@ -3,6 +3,7 @@
 
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using Cratis.AuthProxy.Authentication;
 using Cratis.AuthProxy.Links;
 using Cratis.AuthProxy.OnBehalfSessions;
@@ -18,21 +19,20 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Cratis.AuthProxy.for_LinkMiddleware.given;
 
-public sealed class LinkRoundTripHost
+public sealed class LinkRoundTripHost(bool canonical = false)
 {
     public const string SignInPath = "/test/sign-in";
     public const string SubjectPath = "/test/subject";
     public const string RequestTokenPath = "/test/request-token";
     public const string LinkPath = $"{WellKnownPaths.Link}/{Sessions.ActorProvider}";
     public const string LinkedSubject = "new-provider-account";
+    public const string ProviderKey = "stable-github";
+    public const string Issuer = "https://provider.test";
+    public const string LinkToken = "link-capability";
 
     public OnBehalfSessionEndReason? EndReason { get; private set; }
 
-    public OnBehalfSessionEndReason? EndReasonAtChallenge { get; private set; }
-
-    public string? ExchangedSubject { get; private set; }
-
-    public WebApplication CreateApplication(HttpClient backchannel)
+    public WebApplication CreateApplication(HttpClient backchannel, HttpMessageHandler exchange)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -47,7 +47,21 @@ public sealed class LinkRoundTripHost
             [$"{provider}:TokenEndpoint"] = "https://provider.test/token",
             [$"{provider}:UserInformationEndpoint"] = "https://provider.test/user",
             [$"{provider}:ClaimMappings:sub"] = "id",
+            [$"{C.AuthProxy.SectionKey}:Link:ExchangeUrl"] = "https://application.test/exchange",
         });
+        if (canonical)
+        {
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [$"{provider}:CanonicalIdentity:ProviderKey"] = ProviderKey,
+                [$"{provider}:CanonicalIdentity:Issuer"] = Issuer,
+                [$"{provider}:CanonicalIdentity:SubjectClaimType"] = "sub",
+            });
+        }
+
+        var clients = Substitute.For<IHttpClientFactory>();
+        clients.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(exchange, disposeHandler: false));
+        builder.Services.AddSingleton(clients);
         builder.AddIngressConfiguration();
         builder.AddIngressAuthentication();
         builder.AddLinks();
@@ -64,6 +78,17 @@ public sealed class LinkRoundTripHost
         return app;
     }
 
+    public static async Task<HttpResponseMessage> ConfirmLink(HttpClient browser, CancellationToken cancellationToken)
+    {
+        var requestToken = await browser.GetStringAsync(RequestTokenPath, cancellationToken);
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["token"] = LinkToken,
+            [ProxyAntiforgery.FormFieldName] = requestToken,
+        });
+        return await browser.PostAsync(LinkPath, form, cancellationToken);
+    }
+
     void ConfigureServices(IServiceCollection services, HttpClient backchannel)
     {
         var onBehalf = new OnBehalfConfiguration().Value;
@@ -76,16 +101,7 @@ public sealed class LinkRoundTripHost
                 service.ResolveIdentityDetails = false;
             }
         });
-        services.PostConfigure<OAuthOptions>(Sessions.ActorProvider, options =>
-        {
-            options.Backchannel = backchannel;
-            var redirect = options.Events.OnRedirectToAuthorizationEndpoint;
-            options.Events.OnRedirectToAuthorizationEndpoint = context =>
-            {
-                EndReasonAtChallenge = EndReason;
-                return redirect(context);
-            };
-        });
+        services.PostConfigure<OAuthOptions>(Sessions.ActorProvider, options => options.Backchannel = backchannel);
 
         var grants = Substitute.For<IOnBehalfGrants>();
         grants.Check(Arg.Any<OnBehalfSession>(), Arg.Any<ClientPrincipal>(), Arg.Any<CancellationToken>())
@@ -101,23 +117,43 @@ public sealed class LinkRoundTripHost
                 return true;
             });
         services.AddSingleton(notifier);
-
-        var exchanger = Substitute.For<ILinkSubjectExchanger>();
-        exchanger.Exchange(Arg.Any<ClaimsPrincipal>(), Arg.Any<AuthenticationProperties>(), Sessions.ActorProvider)
-            .Returns(call =>
-            {
-                ExchangedSubject = call.Arg<ClaimsPrincipal>().FindFirst("sub")?.Value;
-                return LinkExchangeResult.Success;
-            });
-        services.AddSingleton(exchanger);
     }
 
     static Task SignIn(HttpContext context)
     {
-        var principal = Sessions.ActorPrincipal();
+        var resolution = context.RequestServices.GetRequiredService<ICanonicalIdentityResolver>()
+            .Resolve(Sessions.ActorPrincipal(), Sessions.ActorProvider, isFreshAuthentication: true);
+        var principal = resolution.Principal ?? throw new InvalidOperationException("Could not resolve the session identity.");
         var properties = new AuthenticationProperties();
         SessionProvider.Stamp(principal, properties, Sessions.ActorProvider);
+        if (resolution.IsConfigured)
+        {
+            var services = context.RequestServices;
+            var provider = services.GetRequiredService<IOptionsMonitor<C.Authentication>>().CurrentValue.OAuthProviders.Single();
+            var options = services.GetRequiredService<IOptionsMonitor<OAuthOptions>>().Get(Sessions.ActorProvider);
+            properties.Items[Cratis.AuthProxy.Authentication.AuthenticationServiceCollectionExtensions.AuthenticationSchemeStateKey] = Sessions.ActorProvider;
+            properties.Items[CanonicalSessionRegistrationFingerprint.StateKey] =
+                CanonicalSessionRegistrationFingerprint.Create(Sessions.ActorProvider, provider, options);
+        }
+
         return context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal, properties);
+    }
+
+    public sealed class ApplicationExchange(string tokenOwner) : HttpMessageHandler
+    {
+        public JsonElement Payload { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Payload = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken);
+            var isOwner = request.Headers.Authorization?.Parameter == LinkToken
+                && Payload.TryGetProperty("version", out var version) && version.GetInt32() == 2
+                && Payload.TryGetProperty("confirmingAccount", out var account)
+                && account.GetProperty("providerKey").GetString() == ProviderKey
+                && account.GetProperty("issuer").GetString() == Issuer
+                && account.GetProperty("userId").GetString() == tokenOwner;
+            return new HttpResponseMessage(isOwner ? HttpStatusCode.NoContent : HttpStatusCode.Forbidden);
+        }
     }
 
     public sealed class ProviderBackchannel : HttpMessageHandler

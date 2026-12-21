@@ -65,7 +65,8 @@ shows the confirmation page described below, whose button starts the provider ch
 ## How it works
 
 1. **The application mints a one-time link token.** When the user starts "add a credential", the application
-   issues a short-lived, single-use token bound to that signed-in user, and opens the popup at
+   first verifies the request is not on behalf of another user, then issues a short-lived, single-use
+   token bound to the signed-in account. The application opens the popup at
    `/.cratis/link/{scheme}?returnUrl=…&token=…`. The `scheme` is a configured provider scheme (the same value
    used by `/.cratis/login/{scheme}`, e.g. `github`).
 2. **The user confirms, then AuthProxy challenges the provider.** A `GET` to `/.cratis/link/{scheme}` never
@@ -75,19 +76,20 @@ shows the confirmation page described below, whose button starts the provider ch
    query string — starts the challenge. The request must come from an authenticated session (an anonymous
    request is rejected with `401`; an unknown scheme with `404`; a missing token or an invalid antiforgery
    token with `400`; any method other than `GET` or `POST` with `405`). The challenge carries a link-mode marker,
-   the link token, the selected provider and a binding of the confirming session's account through the
-   protected authentication properties.
+   the link token, the selected provider, and both the confirming account and its session binding in the
+   protected authentication properties. If the confirmation arrives with an on-behalf session, AuthProxy
+   ends that session but refuses to start a provider challenge. Retry as the signed-in account, with a
+   token issued to that account.
 3. **On the provider callback the identity is captured, not signed in.** First the callback is checked: the
    provider must be the one selected, and the flow must carry the account binding. When the callback arrives
    with the session cookie, that session must be the account that confirmed the link; any mismatch ends on the
    generic failure page without contacting the application. Providers that answer with a cross-site form post
-   (the `FormPost` response mode) do not get the session cookie sent with the callback. When there is no
-   session cookie the comparison is skipped and the protected flow state is relied on instead: it was created
-   only by a `POST` with a valid antiforgery token, and it carries the account and the provider. Whenever the
+   (the `FormPost` response mode) do not get the session cookie sent with the callback. Only for a `POST`
+   callback from a provider configured for `FormPost` may the cookie be absent. AuthProxy then relies on
+   the protected flow state, created only by a confirmation with a valid antiforgery token. Whenever the
    session cookie is present, a mismatch is always refused. Then, instead of writing the primary
-   authentication cookie, AuthProxy reads the freshly authenticated `subject` (and identity provider) and
-   `POST`s them to the configured [`ExchangeUrl`](#configuration), authenticated with the link token as the
-   bearer credential — exactly mirroring the [invite exchange](./lobby/invitation-to-organization.md). The
+   authentication cookie, AuthProxy `POST`s the freshly authenticated identity and the confirming account
+   to the configured [`ExchangeUrl`](#configuration), with the link token as the bearer credential. The
    user's original session is preserved.
 4. **AuthProxy ends the flow — completion only when the exchange succeeded.** On success the browser is
    redirected to the supplied `returnUrl`, or to the flow's own completion page (`/.cratis/link/complete`)
@@ -101,37 +103,64 @@ shows the confirmation page described below, whose button starts the provider ch
    replace the very session the link was preserving. In every case the user's primary session is left
    exactly as it was.
 
-The request body posted to `ExchangeUrl` depends on whether the selected provider opts into
-[canonical federated identity](authentication.md#canonical-federated-identity).
+## Link-token ownership
 
-Legacy providers keep the existing body:
+The application mints the link token and decides whether it may be exchanged. At issuance, refuse requests
+in an [on-behalf session](on-behalf-sessions.md#what-the-application-receives-on-every-request): on those
+requests, `x-ms-client-principal` carries the **represented user**, not the signed-in actor. Use the trusted
+`x-cratis-on-behalf-actor` and `x-cratis-on-behalf-assertion` headers to recognize on-behalf requests
+and refuse issuance. Do not mint a token for either identity in that session.
 
-```json
-{ "subject": "<provider subject>", "identityProvider": "<issuer / provider>" }
-```
+For a normal signed-in request, resolve the account from the trusted `x-ms-client-principal` and record it
+as the token's owner. At exchange, require a supported payload version and a well-formed `confirmingAccount`.
+Resolve it to an application account using the same identity mapping used at issuance. Refuse the exchange
+(for example, with `403`) if the account cannot be resolved unambiguously or does not own a valid, unexpired,
+unused token. Consume the token once as part of recording the link, and return `2xx` only after the link is
+recorded. Do not use the top-level `subject` or `email` to check who owns the token: they describe the new
+login, not the confirming account.
 
-Canonical providers add the stable provider-aware identity fields:
+### Exchange payload
+
+AuthProxy sends `Authorization: Bearer <one-time-link-token>`. A version `2` body can look like this when
+both accounts use [canonical federated identity](authentication.md#canonical-federated-identity):
 
 ```json
 {
-  "subject": "<configured canonical subject>",
-  "providerKey": "<configured stable provider key>",
-  "issuer": "<normalized validated or configured issuer>",
-  "identityProvider": "<same value as providerKey>"
+  "subject": "new-provider-subject",
+  "providerKey": "other-provider",
+  "issuer": "https://other-provider.example.com",
+  "identityProvider": "other-provider",
+  "version": 2,
+  "confirmingAccount": {
+    "userId": "signed-in-subject",
+    "identityProvider": "original-provider",
+    "providerKey": "original-provider",
+    "issuer": "https://original-provider.example.com",
+    "signInProvider": "original-provider-scheme"
+  }
 }
 ```
 
-with `Authorization: Bearer <one-time-link-token>`.
+The fields in `confirmingAccount` describe the browser session at confirmation, not the provider callback.
+`userId` and `identityProvider` match the corresponding fields of the forwarded client principal. For a
+canonical session, compare `(providerKey, issuer, userId)` with the forwarded `urn:cratis:identity:provider-key`,
+`urn:cratis:identity:issuer`, and `urn:cratis:identity:subject` claims. `signInProvider`, when recorded,
+matches the `urn:cratis:session:sign-in-provider` claim exposed by
+[optional browser-session context](forwarded-identity-signing.md#optional-browser-session-context).
+A legacy session has no `providerKey`; its `issuer` matches the forwarded `iss` claim when present. Only
+accept a legacy session if the forwarded identity fields uniquely identify the application's account.
+Never use `userId` alone across providers or issuer boundaries.
 
-Both bodies also carry `email` and `emailVerified` when the provider supplied them, resolved the same way as for invitation
-completion (`email`, then an address-shaped `preferred_username`; `email_verified`). Either is left out when unknown. Use them
-to apply your own rule, such as linking only a login whose verified address equals the account's address.
+The existing top-level fields still describe the selected provider's freshly authenticated login. Legacy
+providers send `subject` and `identityProvider`; canonical providers also send `providerKey` and `issuer`.
+Use the complete `(providerKey, issuer, subject)` tuple to identify a canonical login. `email` and
+`emailVerified` are included when known, as for invitation completion (`email`, then an address-shaped
+`preferred_username`; `email_verified`). They are not account identifiers.
 
-Canonical identity is opt-in per provider. During migration, the application endpoint must accept both
-bodies. For a canonical body, bind the account with the complete `(providerKey, issuer, subject)` tuple;
-never treat `subject` alone or the compatibility `identityProvider` field as the stable account key.
-The tuple records provider authentication metadata only. The application still decides whether that identity
-may link a credential to the current account.
+`version` and `confirmingAccount` are additive, so older applications that ignore unknown fields can
+continue exchanging tokens. Requests from older AuthProxy versions or already-started link challenges
+can arrive without either field. Once you enforce ownership, refuse those exchanges and ask the user to
+restart the link rather than falling back to trusting the token alone.
 
 ---
 
@@ -179,8 +208,8 @@ callback cannot complete: the browser receives the generic link-failure page (HT
 completion redirect. The flow is effectively disabled, and it fails visibly rather than reporting success for
 a link that was never recorded.
 
-> **Security.** The JSON callback body is not signed. The one-time bearer token binds the operation to the
-> signed-in application user, but it does not by itself prove that AuthProxy sent the HTTP request. Keep
-> `ExchangeUrl` network-isolated from public traffic or authenticate AuthProxy separately at the application
-> endpoint. Keep the token short-lived and single-use, and never turn successful provider authentication into
-> application authorization without applying the application's own linking policy.
+> **Security.** The JSON body is not signed, and the one-time bearer token cannot prove that AuthProxy
+> sent it. Before trusting `confirmingAccount` or the new login, ensure that only AuthProxy can call
+> `ExchangeUrl`: keep it off public routes (including public routes through AuthProxy) or authenticate
+> AuthProxy separately at the endpoint. Keep the token short-lived and single-use, and apply the
+> application's own linking policy even when provider authentication succeeds.

@@ -1,12 +1,12 @@
 // Copyright (c) Cratis. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Net;
 using Cratis.AuthProxy.for_LinkMiddleware.given;
 using Cratis.AuthProxy.OnBehalfSessions;
 using Cratis.AuthProxy.OnBehalfSessions.given;
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.AspNetCore.WebUtilities;
 
 namespace Cratis.AuthProxy.for_LinkMiddleware;
 
@@ -17,8 +17,8 @@ public class when_linking_during_an_on_behalf_session : Specification
     bool _onBehalfCookieAfterChallenge;
     string? _endReasonHeader;
     string _subjectAfterChallenge;
-    string _subjectAfterCallback;
-    string? _completionUrl;
+    HttpStatusCode _linkStatus;
+    bool _redirectedToProvider;
 
     void Establish() => _host = new();
 
@@ -26,7 +26,8 @@ public class when_linking_during_an_on_behalf_session : Specification
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var backchannel = new HttpClient(new LinkRoundTripHost.ProviderBackchannel());
-        await using var app = _host.CreateApplication(backchannel);
+        using var exchange = new LinkRoundTripHost.ApplicationExchange(Sessions.ActorSubject);
+        await using var app = _host.CreateApplication(backchannel, exchange);
         await app.StartAsync(cancellationToken);
 
         var cookies = new CookieContainerHandler { InnerHandler = app.GetTestServer().CreateHandler() };
@@ -38,44 +39,27 @@ public class when_linking_during_an_on_behalf_session : Specification
         using var start = await browser.PostAsJsonAsync(WellKnownPaths.OnBehalfStart, onBehalfRequest, cancellationToken);
         start.EnsureSuccessStatusCode();
 
-        var requestToken = await browser.GetStringAsync(LinkRoundTripHost.RequestTokenPath, cancellationToken);
         _subjectBeforeLink = await browser.GetStringAsync(LinkRoundTripHost.SubjectPath, cancellationToken);
-        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["token"] = "link-capability",
-            [ProxyAntiforgery.FormFieldName] = requestToken,
-        });
-        using var challenge = await browser.PostAsync(LinkRoundTripHost.LinkPath, form, cancellationToken);
+        using var challenge = await LinkRoundTripHost.ConfirmLink(browser, cancellationToken);
+        _linkStatus = challenge.StatusCode;
+        _redirectedToProvider = challenge.Headers.Location is not null;
         _onBehalfCookieAfterChallenge = cookies.Container.GetCookies(address)[Cookies.OnBehalf] is not null;
         _endReasonHeader = challenge.Headers.TryGetValues(Headers.OnBehalfEnded, out var reasons) ? reasons.Single() : null;
         _subjectAfterChallenge = await browser.GetStringAsync(LinkRoundTripHost.SubjectPath, cancellationToken);
-
-        var location = challenge.Headers.Location ?? throw new InvalidOperationException("The link did not challenge the provider.");
-        var state = QueryHelpers.ParseQuery(location.Query)["state"].ToString();
-        var callbackUrl = QueryHelpers.AddQueryString($"/signin-{Sessions.ActorProvider}", new Dictionary<string, string?>
-        {
-            ["code"] = "provider-code",
-            ["state"] = state,
-        });
-        using var callback = await browser.GetAsync(callbackUrl, cancellationToken);
-        _completionUrl = callback.Headers.Location?.OriginalString;
-        _subjectAfterCallback = await browser.GetStringAsync(LinkRoundTripHost.SubjectPath, cancellationToken);
     }
 
     [Fact] void should_have_been_acting_on_behalf_of_the_represented_user() => _subjectBeforeLink.ShouldEqual(Sessions.Subject);
 
-    [Fact] void should_notify_the_application_of_the_end_before_challenging() =>
-        _host.EndReasonAtChallenge.ShouldEqual(OnBehalfSessionEndReason.IdentityFlowStarted);
+    [Fact] void should_notify_the_application_of_the_end() =>
+        _host.EndReason.ShouldEqual(OnBehalfSessionEndReason.IdentityFlowStarted);
 
-    [Fact] void should_clear_the_on_behalf_cookie_in_the_challenge_response() => _onBehalfCookieAfterChallenge.ShouldBeFalse();
+    [Fact] void should_clear_the_on_behalf_cookie() => _onBehalfCookieAfterChallenge.ShouldBeFalse();
 
     [Fact] void should_report_why_the_session_ended() => _endReasonHeader.ShouldEqual("identity-flow-started");
 
-    [Fact] void should_restore_the_actor_before_the_callback() => _subjectAfterChallenge.ShouldEqual(Sessions.ActorSubject);
+    [Fact] void should_restore_the_actor() => _subjectAfterChallenge.ShouldEqual(Sessions.ActorSubject);
 
-    [Fact] void should_exchange_the_providers_subject() => _host.ExchangedSubject.ShouldEqual(LinkRoundTripHost.LinkedSubject);
+    [Fact] void should_refuse_the_link() => _linkStatus.ShouldEqual(HttpStatusCode.Forbidden);
 
-    [Fact] void should_complete_the_link() => _completionUrl.ShouldEqual(WellKnownPaths.LinkComplete);
-
-    [Fact] void should_keep_the_actors_own_session_after_the_callback() => _subjectAfterCallback.ShouldEqual(Sessions.ActorSubject);
+    [Fact] void should_not_redirect_to_the_provider() => _redirectedToProvider.ShouldBeFalse();
 }
