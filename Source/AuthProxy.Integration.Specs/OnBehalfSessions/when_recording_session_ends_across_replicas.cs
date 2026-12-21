@@ -99,8 +99,8 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
             using var first = Replica(endpoint: firstEndpoint.ToString(includePassword: true));
             using var second = Replica();
             (await first.Find(session.SessionId, stop)).Status.ShouldEqual(OnBehalfEndLookupStatus.NotEnded);
-            await database.ExecuteAsync("ACL", "SETUSER", user, "off");
-            await database.ExecuteAsync("CLIENT", "KILL", "USER", user);
+            // Revoke permissions rather than disabling the user: a reconnect after a failed AUTH would continue as the passwordless default user.
+            await database.ExecuteAsync("ACL", "SETUSER", user, "resetkeys", "-@all");
 
             (await first.RecordEnd(session, OnBehalfSessionEndReason.EndedByActor, at, stop)).ShouldEqual(OnBehalfEndRecordStatus.NotConfirmed);
             (await first.Find(session.SessionId, stop)).Status.ShouldEqual(OnBehalfEndLookupStatus.Unavailable);
