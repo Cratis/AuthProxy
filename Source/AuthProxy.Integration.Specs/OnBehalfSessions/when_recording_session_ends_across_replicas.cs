@@ -76,7 +76,7 @@ public class when_recording_session_ends_across_replicas(RedisReplayFixture redi
         new OnBehalfSessionProtector(_protection).TryUnprotect(stored, out _).ShouldBeFalse();
     }
 
-    /// <summary>Only a confirmed shared end is authoritative, even when one replica loses its Redis connection.</summary>
+    /// <summary>Only a confirmed shared end is authoritative, even when one replica loses access to Redis.</summary>
     /// <returns>The scenario operation.</returns>
     [Fact]
     public async Task should_require_a_shared_commit_during_a_partial_outage()
