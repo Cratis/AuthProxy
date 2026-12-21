@@ -58,6 +58,12 @@ public class LinkSubjectExchanger(
             return LinkExchangeResult.Failed;
         }
 
+        if (LinkConfirmingAccount.Read(properties) is not { } confirmingAccount)
+        {
+            logger.LinkConfirmingAccountMissing();
+            return LinkExchangeResult.Failed;
+        }
+
         var canonicalResolution = canonicalIdentityResolver?.Resolve(principal, scheme ?? principal?.Identity?.AuthenticationType)
             ?? CanonicalIdentityResolution.SanitizedLegacy(principal);
         if (!HasUsableIdentity(canonicalResolution))
@@ -74,7 +80,7 @@ public class LinkSubjectExchanger(
 
         using var client = httpClientFactory.CreateClient();
         var linkedLogin = (subject, IdentityProviderOf(canonicalResolution, principal, scheme));
-        var payload = BuildPayload(canonicalResolution, linkedLogin, principal, properties);
+        var payload = BuildPayload(canonicalResolution, linkedLogin, principal, confirmingAccount);
         using var request = BuildRequest(exchangeUrl, linkToken!, payload);
         return await Send(client, request, exchangeUrl);
     }
@@ -90,7 +96,7 @@ public class LinkSubjectExchanger(
         CanonicalIdentityResolution resolution,
         (string Subject, string IdentityProvider) linkedLogin,
         ClaimsPrincipal? principal,
-        AuthenticationProperties properties)
+        Dictionary<string, string> confirmingAccount)
     {
         var payload = new Dictionary<string, object?> { ["subject"] = linkedLogin.Subject };
         if (resolution.Identity is { } canonicalIdentity)
@@ -113,11 +119,8 @@ public class LinkSubjectExchanger(
             }
         }
 
-        if (LinkConfirmingAccount.Read(properties) is { } account)
-        {
-            payload["version"] = 2;
-            payload["confirmingAccount"] = account;
-        }
+        payload["version"] = 2;
+        payload["confirmingAccount"] = confirmingAccount;
 
         return JsonContent.Create(payload, options: JsonSerializerOptions.Web);
     }

@@ -158,9 +158,11 @@ Use the complete `(providerKey, issuer, subject)` tuple to identify a canonical 
 `preferred_username`; `email_verified`). They are not account identifiers.
 
 `version` and `confirmingAccount` are additive, so older applications that ignore unknown fields can
-continue exchanging tokens. Requests from older AuthProxy versions or already-started link challenges
-can arrive without either field. Once you enforce ownership, refuse those exchanges and ask the user to
-restart the link rather than falling back to trusting the token alone.
+continue exchanging tokens. AuthProxy always sends both. A link confirmation started before the
+confirming account was recorded is refused at the provider callback without calling the exchange
+endpoint, and the user restarts the link. Requests from older AuthProxy versions can still arrive
+without either field; once you enforce ownership, refuse those exchanges rather than falling back to
+trusting the token alone.
 
 ---
 
