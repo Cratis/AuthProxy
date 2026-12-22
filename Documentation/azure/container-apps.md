@@ -196,7 +196,8 @@ settles your own network too: requests from your virtual network count as outsid
 **It does not settle the other apps in the environment.** Container Apps documents internal ingress as
 reachable from other container apps in the same environment, and an *external* app is also reachable from them.
 Any app in the environment can therefore call `https://portal-api.internal...` with a forged
-`x-ms-client-principal` header and be believed. Treat the environment as the trust boundary:
+`x-ms-client-principal` header and be believed if the backend trusts the header without authenticating its
+sender. Treat the environment as the trust boundary for unsigned forwarding without client authentication:
 
 1. **Run AuthProxy and the apps it protects in an environment of their own**, in which every app is one you
    would trust with every user's identity. Put anything else, such as other teams' apps, jobs and
@@ -210,23 +211,25 @@ Any app in the environment can therefore call `https://portal-api.internal...` w
 4. **Do not rely on IP restrictions** on a backend to separate it from apps in the same environment. They
    filter by caller address, and in-environment traffic arrives through the platform's proxy layer.
 
-Container Apps client certificates (`clientCertificateMode`) would tie a backend to AuthProxy by
-certificate, but AuthProxy does not present a client certificate to the services it proxies to, so they cannot
-be used for this today. Per-request signing of the forwarded identity, which would make environment
-membership irrelevant, is tracked in [Cratis/AuthProxy#139](https://github.com/Cratis/AuthProxy/issues/139).
+AuthProxy can present a configured client certificate when it proxies to an HTTPS backend. If you enable
+Container Apps client certificates (`clientCertificateMode`), ensure the receiver authorizes AuthProxy's
+client identity, not just any certificate. See [Backend TLS](../configuration/backend-tls.md).
+[Forwarded identity signing](../configuration/forwarded-identity-signing.md) is a separate control:
+a backend that requires valid proofs can reject forged identity headers even from inside the environment.
 
 ### Prove it
 
-First confirm that your chosen endpoint returns `2xx` for the probe's forged principal from an allowed
-location, as the [direct-access test](index.md#test-that-a-backend-cannot-be-reached-directly) explains. Then
-run it twice:
+If network isolation is the only protection, first confirm that your chosen endpoint returns `2xx` for the
+probe's forged principal from an allowed location, as the
+[direct-access test](index.md#test-that-a-backend-cannot-be-reached-directly) explains. Run the probe twice:
 
 - Against that endpoint at `https://portal-api.internal.<environment-id>.<region>.azurecontainerapps.io/`
   from outside the environment, such as your pipeline runner. It must be refused. To accept the platform's
   `404`, configure both that status and a distinctive platform-refusal body marker; an application's own
   `404` must not pass.
-- Against the same address from a **container app in the same environment that is not AuthProxy**. It will be
-  answered. That is not a bug in your configuration; it is the boundary described above. If that second app
-  is not supposed to be able to impersonate users, it belongs in another environment.
+- Against the same address from a **container app in the same environment that is not AuthProxy**. Internal
+  ingress alone does not prevent this request. If you require AuthProxy's client identity or a valid
+  forwarded-identity proof, the receiver should refuse it. Otherwise, an app that must not be able to
+  impersonate users belongs in another environment.
 
 Then sign in through AuthProxy and confirm the application works.
