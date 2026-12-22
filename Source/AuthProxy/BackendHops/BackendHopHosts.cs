@@ -23,11 +23,23 @@ internal static class BackendHopHosts
             : config.Services.Values.Select(service => service.Backend?.BaseUrl)
                 .Concat(config.Services.Values.Where(service => service.ForwardedIdentity is not null).Select(service => service.Frontend?.BaseUrl))
                 .Concat(Selections(config).Select(selection => selection.Options.TenantsEndpoint))
-                .Concat(IsSigningConfigured(config) ? new[] { config.Invite?.StageUrl, config.Invite?.ExchangeUrl, config.Link?.ExchangeUrl, config.SignIn?.NotifyUrl } : []))
+                .Concat(IsSigningConfigured(config) ? BodyChannels(config).Select(channel => channel.Address) : []))
             .Append(config.Invite?.Lobby?.Backend?.BaseUrl)
             .Where(address => Uri.TryCreate(address, UriKind.Absolute, out _))
             .Select(address => new Uri(address!, UriKind.Absolute).IdnHost)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Collects the HTTPS body back-channel hosts that opt in to client authentication without requiring signing or identity-hop TLS.</summary>
+    /// <param name="config">The deployment configuration.</param>
+    /// <returns>A case-insensitive host set, empty when no client certificate is configured.</returns>
+    internal static IReadOnlySet<string> ForClientCertificateBackChannels(C.AuthProxy config) =>
+        config.BackendTls.ClientCertificate is null
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : BodyChannels(config)
+                .Select(channel => channel.Address)
+                .Where(IsHttps)
+                .Select(address => new Uri(address!, UriKind.Absolute).IdnHost)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Determines whether any outbound destination configures forwarded-identity signing.</summary>
     /// <param name="config">The deployment configuration.</param>
@@ -47,7 +59,7 @@ internal static class BackendHopHosts
     /// <summary>Determines whether a destination uses HTTPS.</summary>
     /// <param name="address">The absolute destination address.</param>
     /// <returns>Whether the address is an absolute HTTPS URI.</returns>
-    internal static bool IsHttps(string address) => Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
+    internal static bool IsHttps(string? address) => Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
 
     /// <summary>Checks a resolved identity back channel against the deployment's transport policy.</summary>
     /// <param name="config">The deployment configuration.</param>
@@ -143,17 +155,21 @@ internal static class BackendHopHosts
         }
     }
 
+    static IEnumerable<(string Key, string? Address)> BodyChannels(C.AuthProxy config) =>
+    [
+        ("Invite:StageUrl", config.Invite?.StageUrl),
+        ("Invite:ExchangeUrl", config.Invite?.ExchangeUrl),
+        ("Link:ExchangeUrl", config.Link?.ExchangeUrl),
+        ("SignIn:NotifyUrl", config.SignIn?.NotifyUrl)
+    ];
+
     static IEnumerable<(string Name, string Key, string Address)> BodyAndVerifierChannels(C.AuthProxy config)
     {
-        var endpoints = new (string Key, string? Address)[]
-        {
-            ("Invite:StageUrl", config.Invite?.StageUrl),
-            ("Invite:ExchangeUrl", config.Invite?.ExchangeUrl),
-            ("Link:ExchangeUrl", config.Link?.ExchangeUrl),
-            ("SignIn:NotifyUrl", config.SignIn?.NotifyUrl),
+        var endpoints = BodyChannels(config).Concat(
+        [
             ("Admission:Capability:VerifierUrl", config.Admission?.Capability?.VerifierUrl),
             ("TenantVerification:UrlTemplate", config.TenantVerification?.UrlTemplate)
-        };
+        ]);
         foreach (var (key, address) in endpoints)
         {
             if (!string.IsNullOrWhiteSpace(address)) yield return (key, $"{C.AuthProxy.SectionKey}:{key}", address);

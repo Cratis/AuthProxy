@@ -62,12 +62,7 @@ public static class ForwardedIdentitySigningReport
         };
         foreach (var (flow, address) in flows.Where(flow => !string.IsNullOrWhiteSpace(flow.Address)))
         {
-            var row = Row(flow, null, null, address, config);
-            if (row.Transport == BackendHops.BackendHopTransport.MutualTls && !BackendHops.BackendHopHosts.For(config).Contains(new Uri(address!, UriKind.Absolute).IdnHost))
-            {
-                row = row with { Transport = BackendHops.BackendHopTransport.Tls };
-            }
-            yield return row;
+            yield return Row(flow, null, null, address, config);
         }
     }
 
