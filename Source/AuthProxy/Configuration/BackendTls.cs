@@ -25,12 +25,12 @@ public class BackendTls
     public bool RequireTlsOnIdentityHops { get; set; }
 
     /// <summary>
-    /// Gets or sets the PEM client certificate and private key, or null to present no certificate.
+    /// Gets or sets the PEM client certificate and private key for covered backend hosts and HTTPS invitation, link and sign-in notification hosts, or null to present no certificate.
     /// </summary>
     public BackendTlsClientCertificate? ClientCertificate { get; set; }
 
     /// <summary>
-    /// Gets or sets the PEM trust bundle replacing system trust for backend hosts. Empty uses system trust.
+    /// Gets or sets the PEM trust bundle. It replaces system trust for backend hosts and supplements it for hosts covered only by client authentication on HTTPS invitation, link and sign-in notification back channels. Empty uses system trust.
     /// </summary>
     public string TrustedCertificateAuthoritiesPath { get; set; } = string.Empty;
 
