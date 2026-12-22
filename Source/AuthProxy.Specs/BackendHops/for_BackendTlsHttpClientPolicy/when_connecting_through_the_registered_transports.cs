@@ -35,23 +35,9 @@ public class when_connecting_through_the_registered_transports
         using var certificates = new given.TestCertificates();
         using var other = new given.TestCertificates();
         using var server = trusted ? certificates.Issue() : other.Issue();
-        var originBuilder = WebApplication.CreateSlimBuilder();
-        originBuilder.Logging.ClearProviders();
-        originBuilder.WebHost.UseKestrelHttpsConfiguration();
-        originBuilder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(new HttpsConnectionAdapterOptions
-        {
-            ServerCertificate = server,
-            ClientCertificateMode = ClientCertificateMode.AllowCertificate,
-            ClientCertificateValidation = (_, _, _) => true
-        })));
-        await using var origin = originBuilder.Build();
-        origin.Run(context =>
-        {
-            context.Response.Headers["X-Spec-Connection"] = context.Connection.Id;
-            return context.Response.WriteAsync(context.Connection.ClientCertificate?.GetCertHashString(HashAlgorithmName.SHA256) ?? "missing client certificate");
-        });
+        await using var origin = CreateOrigin(server);
         await origin.StartAsync(TestContext.Current.CancellationToken);
-        var address = origin.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        var address = GetOriginAddress(origin);
         var uri = new Uri(address.Replace("127.0.0.1", "localhost", StringComparison.Ordinal));
 
         var builder = WebApplication.CreateBuilder();
@@ -96,6 +82,54 @@ public class when_connecting_through_the_registered_transports
         }
         await origin.StopAsync(TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task should_offer_the_certificate_on_an_unsigned_https_back_channel()
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        using var certificates = new given.TestCertificates();
+        using var server = certificates.Issue();
+        await using var origin = CreateOrigin(server);
+        await origin.StartAsync(cancellation);
+        var uri = new UriBuilder(GetOriginAddress(origin)) { Host = "localhost", Path = "/exchange" }.Uri;
+        var builder = WebApplication.CreateBuilder();
+        builder.AddIngressConfiguration();
+        builder.Services.Configure<C.AuthProxy>(options =>
+        {
+            options.BackendTls = certificates.Settings;
+            options.Link = new() { ExchangeUrl = uri.AbsoluteUri };
+        });
+        await using var services = builder.Services.BuildServiceProvider();
+        using var client = services.GetRequiredService<IHttpClientFactory>().CreateClient();
+        using var response = await client.PostAsync(uri, null, cancellation);
+        response.EnsureSuccessStatusCode();
+        using var leaf = X509Certificate2.CreateFromPemFile(certificates.CertificatePath, certificates.KeyPath);
+        (await response.Content.ReadAsStringAsync(cancellation)).ShouldEqual(leaf.GetCertHashString(HashAlgorithmName.SHA256));
+        await origin.StopAsync(cancellation);
+    }
+
+    static WebApplication CreateOrigin(X509Certificate2 server)
+    {
+        var originBuilder = WebApplication.CreateSlimBuilder();
+        originBuilder.Logging.ClearProviders();
+        originBuilder.WebHost.UseKestrelHttpsConfiguration();
+        originBuilder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(new HttpsConnectionAdapterOptions
+        {
+            ServerCertificate = server,
+            ClientCertificateMode = ClientCertificateMode.AllowCertificate,
+            ClientCertificateValidation = (_, _, _) => true
+        })));
+        var origin = originBuilder.Build();
+        origin.Run(context =>
+        {
+            context.Response.Headers["X-Spec-Connection"] = context.Connection.Id;
+            return context.Response.WriteAsync(context.Connection.ClientCertificate?.GetCertHashString(HashAlgorithmName.SHA256) ?? "missing client certificate");
+        });
+        return origin;
+    }
+
+    static string GetOriginAddress(WebApplication origin) =>
+        origin.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
 
     static async Task AssertNewConnectionUsesRotatedCertificate(HttpMessageInvoker client, HttpResponseMessage response, given.TestCertificates certificates, IServiceProvider services)
     {

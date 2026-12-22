@@ -45,12 +45,17 @@ internal sealed class BackendTlsHttpClientPolicy(IOptionsMonitor<C.AuthProxy> co
     }
 
     /// <summary>
-    /// Selects the latest client certificate only for explicitly configured backend hosts.
+    /// Selects the latest client certificate only for covered backend and HTTPS back-channel hosts.
     /// </summary>
     /// <param name="host">The TLS target host.</param>
     /// <returns>The client certificate, or null for other hosts.</returns>
-    internal X509Certificate2? SelectClientCertificate(string host) =>
-        IsBackend(host) ? material.Current.ClientCertificate : null;
+    internal X509Certificate2? SelectClientCertificate(string host)
+    {
+        var configuration = config.CurrentValue;
+        return BackendHopHosts.For(configuration).Contains(host) || BackendHopHosts.ForClientCertificateBackChannels(configuration).Contains(host)
+            ? material.Current.ClientCertificate
+            : null;
+    }
 
     /// <summary>
     /// Validates the peer, retaining platform hostname and missing-certificate checks.
@@ -63,7 +68,7 @@ internal sealed class BackendTlsHttpClientPolicy(IOptionsMonitor<C.AuthProxy> co
     internal bool ValidateServerCertificate(string host, X509Certificate? certificate, X509Chain? peerChain, SslPolicyErrors errors)
     {
         if (certificate is null || (errors & (SslPolicyErrors.RemoteCertificateNameMismatch | SslPolicyErrors.RemoteCertificateNotAvailable)) != SslPolicyErrors.None) return Refuse(host, "missing certificate or hostname mismatch");
-        if (!IsBackend(host)) return errors == SslPolicyErrors.None || Refuse(host, "system trust validation failed");
+        if (!ShouldCheckCustomTrust(config.CurrentValue, host, errors)) return errors == SslPolicyErrors.None || Refuse(host, "system trust validation failed");
         var current = material.Current;
         if (current.TrustAnchors.Count == 0) return errors == SslPolicyErrors.None || Refuse(host, "system trust validation failed");
         using var chain = new X509Chain();
@@ -81,11 +86,18 @@ internal sealed class BackendTlsHttpClientPolicy(IOptionsMonitor<C.AuthProxy> co
         return chain.Build(leaf) || Refuse(host, "custom trust chain, validity or server authentication failed");
     }
 
+    /// <summary>Determines whether to check private trust, even if system trust passed for an existing backend host.</summary>
+    /// <param name="configuration">The deployment configuration.</param>
+    /// <param name="host">The TLS target host.</param>
+    /// <param name="errors">The platform validation result.</param>
+    /// <returns>Whether to check the peer against any configured private roots.</returns>
+    static bool ShouldCheckCustomTrust(C.AuthProxy configuration, string host, SslPolicyErrors errors) =>
+        BackendHopHosts.For(configuration).Contains(host) ||
+        (errors != SslPolicyErrors.None && BackendHopHosts.ForClientCertificateBackChannels(configuration).Contains(host));
+
     bool Refuse(string host, string reason)
     {
         logger.HandshakeRefused(host, reason);
         return false;
     }
-
-    bool IsBackend(string host) => BackendHopHosts.For(config.CurrentValue).Contains(host);
 }
