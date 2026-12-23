@@ -8,7 +8,8 @@ namespace Cratis.AuthProxy.Scenarios.when_an_authorization_server_shares_the_app
 /// <summary>
 /// Scenario: an assistant or a browser with no session calls the authorization server's endpoints on the application
 /// origin. The open endpoints must reach the server; the authorization endpoint must not, because the proxy has to sign
-/// the person in first; and a path next to an open one must stay behind the sign-in.
+/// the person in first; and a path next to an open one must stay behind the sign-in. The test destinations do not exist,
+/// so a request that reaches the forwarder surfaces as 502, which only a forwarded request can produce.
 /// </summary>
 /// <param name="factory">The shared application factory.</param>
 public class and_a_caller_with_no_session_requests_the_protocol_endpoints(AuthProxyFactory factory) : IClassFixture<AuthProxyFactory>, IAsyncLifetime
@@ -45,7 +46,6 @@ public class and_a_caller_with_no_session_requests_the_protocol_endpoints(AuthPr
     /// <inheritdoc/>
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
-    // The test destinations do not exist, so a request that reaches the forwarder surfaces as 502; only a forwarded request can produce it.
     [Fact] public void should_forward_the_token_endpoint() => Assert.Equal(HttpStatusCode.BadGateway, _token!.StatusCode);
     [Fact] public void should_forward_the_authorization_server_metadata() => Assert.Equal(HttpStatusCode.BadGateway, _metadata!.StatusCode);
     [Fact] public void should_forward_the_discovery_document() => Assert.Equal(HttpStatusCode.BadGateway, _discovery!.StatusCode);

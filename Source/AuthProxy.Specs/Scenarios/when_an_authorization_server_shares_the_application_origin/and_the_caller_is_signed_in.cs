@@ -11,28 +11,24 @@ namespace Cratis.AuthProxy.Scenarios.when_an_authorization_server_shares_the_app
 
 /// <summary>
 /// Scenario: a person who has signed in at the proxy reaches the authorization endpoint. The request must be forwarded to
-/// the authorization server, which is what lets it take the person from the proxy instead of asking again.
+/// the authorization server, which is what lets it take the person from the proxy instead of asking again. The test
+/// destination does not exist, so reaching the forwarder surfaces as 502.
 /// </summary>
-public class and_the_caller_is_signed_in : IClassFixture<and_the_caller_is_signed_in.SignedInFactory>, IAsyncLifetime
+/// <param name="factory">The shared application factory.</param>
+public class and_the_caller_is_signed_in(and_the_caller_is_signed_in.SignedInFactory factory) : IClassFixture<and_the_caller_is_signed_in.SignedInFactory>, IAsyncLifetime
 {
-    readonly SignedInFactory _factory;
     HttpResponseMessage? _authorize;
-
-    /// <summary>Initializes a new instance of the <see cref="and_the_caller_is_signed_in"/> class.</summary>
-    /// <param name="factory">The shared application factory.</param>
-    public and_the_caller_is_signed_in(SignedInFactory factory) => _factory = factory;
 
     /// <inheritdoc/>
     public async ValueTask InitializeAsync()
     {
-        using var client = _factory.CreateTestClient();
+        using var client = factory.CreateTestClient();
         _authorize = await client.SendAsync(AuthProxyFactory.BrowserNavigation("/connect/authorize?client_id=x&response_type=code"));
     }
 
     /// <inheritdoc/>
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
-    // The test destination does not exist, so reaching the forwarder surfaces as 502.
     [Fact] public void should_forward_the_authorization_request() => Assert.Equal(HttpStatusCode.BadGateway, _authorize!.StatusCode);
 
     /// <summary>The host with a caller who has a session.</summary>
