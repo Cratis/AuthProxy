@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Microsoft.Extensions.Options;
+using StackExchange.Redis;
 using C = Cratis.AuthProxy.Configuration;
 
 namespace Cratis.AuthProxy.OnBehalfSessions;
@@ -19,6 +20,10 @@ internal sealed class OnBehalfSessionStoreStartupReport(IOptions<C.AuthProxy> co
             if (settings.SessionStore == C.OnBehalfSessionStore.Redis)
             {
                 logger.RedisSessionStoreSelected(settings.Redis?.KeyPrefix ?? C.OnBehalfRedis.DefaultKeyPrefix);
+                if (settings.Redis is { } redis && !ConfigurationOptions.Parse(redis.ConnectionString).Ssl)
+                {
+                    logger.RedisSessionStoreUsesPlaintext();
+                }
             }
             else
             {

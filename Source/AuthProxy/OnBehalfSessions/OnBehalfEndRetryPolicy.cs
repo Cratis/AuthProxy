@@ -21,6 +21,9 @@ internal static class OnBehalfEndRetryPolicy
     /// <summary>The number of due ends claimed in one retry tick.</summary>
     internal const int BatchSize = 4;
 
+    /// <summary>The maximum number of pending notifications kept in a Redis namespace.</summary>
+    internal const int SharedPendingLimit = 16384;
+
     /// <summary>How often due ends are claimed.</summary>
     internal static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
 

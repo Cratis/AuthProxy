@@ -3,6 +3,7 @@
 
 using Cratis.AuthProxy.Attestations;
 using Microsoft.Extensions.Options;
+using StackExchange.Redis;
 using C = Cratis.AuthProxy.Configuration;
 
 namespace Cratis.AuthProxy.OnBehalfSessions;
@@ -143,10 +144,31 @@ sealed class OnBehalfConfigurationValidator : IValidateOptions<C.AuthProxy>
         {
             failures.Add($"{Section}.SessionStore Redis requires {Section}.Redis.ConnectionString.");
         }
+        else
+        {
+            ValidateRedisConnection(redis, failures);
+        }
 
         if (redis is not null && !ValidKeyPrefix(redis.KeyPrefix))
         {
             failures.Add($"{Section}.Redis.KeyPrefix must be bounded printable ASCII without braces.");
+        }
+    }
+
+    static void ValidateRedisConnection(C.OnBehalfRedis redis, List<string> failures)
+    {
+        try
+        {
+            var connection = ConfigurationOptions.Parse(redis.ConnectionString);
+            if (!connection.Ssl && !redis.AllowInsecureConnection)
+            {
+                failures.Add($"{Section}.Redis.ConnectionString must use TLS (ssl=true) unless {Section}.Redis.AllowInsecureConnection is true.");
+            }
+        }
+        catch (Exception exception) when (exception is ArgumentException or FormatException or OverflowException)
+        {
+            // The connection string and parser errors can contain credentials.
+            failures.Add($"{Section}.Redis.ConnectionString is invalid.");
         }
     }
 

@@ -166,6 +166,13 @@ public class LinkMiddleware(
             return true;
         }
 
+        if (status == OnBehalfEndStatus.EndNotConfirmed)
+        {
+            // The end is not committed yet: keep the on-behalf cookie so a retry can confirm it.
+            context.Response.StatusCode = StatusCodes.Status502BadGateway;
+            return false;
+        }
+
         context.Response.Headers[Headers.OnBehalfEnded] = reason.ToWireValue();
         if (status == OnBehalfEndStatus.EndedWithoutNotification)
         {

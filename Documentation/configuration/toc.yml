@@ -8,6 +8,8 @@
   href: application-contract.md
 - name: Authorization
   href: authorization.md
+- name: An Authorization Server on the Application Origin
+  href: authorization-server-on-the-application-origin.md
 - name: Fresh Authentication
   href: fresh-authentication.md
 - name: Account Hand-off

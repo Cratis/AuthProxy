@@ -32,6 +32,8 @@ public sealed class LinkRoundTripHost(bool canonical = false)
     public const string Issuer = "https://provider.test";
     public const string LinkToken = "link-capability";
 
+    public bool AcknowledgeEnd { get; init; } = true;
+
     public OnBehalfSessionEndReason? EndReason { get; private set; }
 
     public WebApplication CreateApplication(HttpClient backchannel, HttpMessageHandler exchange)
@@ -146,7 +148,7 @@ public sealed class LinkRoundTripHost(bool canonical = false)
             .Returns(call =>
             {
                 EndReason = call.Arg<OnBehalfSessionEndReason>();
-                return true;
+                return AcknowledgeEnd;
             });
         services.AddSingleton(notifier);
     }
