@@ -129,7 +129,7 @@ public class when_resolving_public_routes(
     }
 
     [Fact]
-    public async Task should_allow_a_noncanonical_path_and_warn_once_for_the_route_by_default()
+    public async Task should_allow_a_noncanonical_path_and_warn_once_for_the_route_when_the_check_is_off()
     {
         const string warning = nameof(IngressExtensionsLogging.NonCanonicalAnonymousPathAllowed);
         defaultCompatibility.ClearOrigins();
@@ -150,7 +150,7 @@ public class when_resolving_public_routes(
     }
 
     [Fact]
-    public async Task should_allow_a_missing_original_target_without_forwarding_the_caller_header_by_default()
+    public async Task should_allow_a_missing_original_target_without_forwarding_the_caller_header_when_the_check_is_off()
     {
         defaultCompatibility.ClearOrigins();
         var status = await defaultCompatibility.Raw(
@@ -167,7 +167,7 @@ public class when_resolving_public_routes(
     }
 
     [Fact]
-    public async Task should_warn_at_startup_and_keep_serving_a_dotted_anonymous_declaration_by_default()
+    public async Task should_warn_at_startup_and_keep_serving_a_dotted_anonymous_declaration_when_the_check_is_off()
     {
         defaultCompatibility.ClearOrigins();
         var status = await defaultCompatibility.Raw("GET", "/reports/api/release.", "localhost", authenticated: false);
@@ -184,12 +184,12 @@ public class when_resolving_public_routes(
     /// <summary>The public-route deployment without forwarding rules.</summary>
     public sealed class WithoutRules() : PublicRoutes(useRules: false, requireCanonicalPath: true);
 
-    /// <summary>The public-route deployment without an explicit canonical-path setting.</summary>
+    /// <summary>The public-route deployment with canonical-path enforcement switched off.</summary>
     public sealed class DefaultCompatibility() : PublicRoutes(useRules: false, requireCanonicalPath: false);
 
     /// <summary>A deployment with a plain public route and a public route that passes the caller header.</summary>
     /// <param name="useRules">Whether to configure forwarding rules.</param>
-    /// <param name="requireCanonicalPath">Whether to enable canonical-path enforcement.</param>
+    /// <param name="requireCanonicalPath">Whether to leave canonical-path enforcement at its default, which is on; otherwise it is switched off.</param>
     public abstract class PublicRoutes(bool useRules, bool requireCanonicalPath) : ForwardingPathHarness(normalizeReportsPaths: true, usePathRules: useRules)
     {
         /// <summary>Gets the recorded operator warnings.</summary>
@@ -208,9 +208,9 @@ public class when_resolving_public_routes(
         {
             base.AddSettings(settings);
             const string reports = $"{C.AuthProxy.SectionKey}:Services:reports";
-            if (requireCanonicalPath)
+            if (!requireCanonicalPath)
             {
-                settings[$"{C.AuthProxy.SectionKey}:RequireCanonicalAnonymousPaths"] = "true";
+                settings[$"{C.AuthProxy.SectionKey}:RequireCanonicalAnonymousPaths"] = "false";
             }
 
             settings[$"{reports}:AnonymousPaths:2"] = ReportsPrefix;

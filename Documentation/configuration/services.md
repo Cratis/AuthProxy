@@ -538,13 +538,14 @@ both the incoming path and the path it will forward after any configured `StripP
 with no forwarding rules. An exact match on a stripped service prefix, with or without a trailing `/`, can
 still forward to `/`. The query string is not part of the check.
 
-`Cratis:AuthProxy:RequireCanonicalAnonymousPaths` defaults to `false`: AuthProxy reports requests that would
-fail the check in a warning per selected route, without refusing them on that basis. Warnings can repeat after
-configuration reload. Review these warnings and update any clients that send non-canonical paths, then enable
-the setting. With the setting enabled, a request that fails the check (including when the original request target
-is unavailable) receives `404` locally, without trying another route or forwarding any headers. When the original
-request target is unavailable and the setting is off, the request can still be forwarded, but not with the caller's
-`Authorization` header.
+`Cratis:AuthProxy:RequireCanonicalAnonymousPaths` defaults to `true`: a request that fails the check (including
+when the original request target is unavailable) receives `404` locally, without trying another route or
+forwarding any headers.
+
+Set it to `false` only while clients that send non-canonical paths are being updated. AuthProxy then reports
+requests that would fail the check in a warning per selected route, without refusing them on that basis.
+Warnings can repeat after configuration reload. When the original request target is unavailable and the setting
+is off, the request can still be forwarded, but not with the caller's `Authorization` header.
 
 ### What a valid entry looks like
 
@@ -568,8 +569,8 @@ would otherwise have meant one thing to the reader and another to the proxy:
 
 A dot *inside* a segment is fine, so `/.well-known/acme-challenge` and `/public/health.json` are both
 valid. AuthProxy refuses segments that are exactly `.` or `..`. A declaration with any other segment
-ending in `.` is still accepted, with a startup warning. Rename such segments before enabling
-`RequireCanonicalAnonymousPaths`: no canonical request path can match them.
+ending in `.` is still accepted, with a startup warning. Rename such segments: with
+`RequireCanonicalAnonymousPaths` on, which is the default, no canonical request path can match them.
 
 Refused entries are reported at startup as warnings naming the entry and the reason. Their paths remain
 authenticated.

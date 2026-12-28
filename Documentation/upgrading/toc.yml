@@ -1,5 +1,7 @@
 - name: Upgrading
   href: index.md
+- name: Anonymous paths require a canonical path by default
+  href: anonymous-paths-require-a-canonical-path.md
 - name: Operator guide, 2.42 to 2.52
   href: operator-guide-2-42-to-2-52.md
 - name: Identity verification is required by default
