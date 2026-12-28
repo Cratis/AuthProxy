@@ -14,7 +14,7 @@ internal static partial class MicroserviceReverseProxyConfigProviderLogging
     [LoggerMessage(LogLevel.Warning, "Anonymous path '{Path}' declared by service '{Service}' was refused ({Reason}) and remains authenticated. Declare a rooted path of plain literal segments, made only of letters, digits, '-', '.', '_' and '~', that does not start with one of the paths AuthProxy reserves for itself.")]
     internal static partial void AnonymousPathRefused(this ILogger logger, string path, string service, AnonymousPathRejection reason);
 
-    [LoggerMessage(LogLevel.Warning, "Anonymous path '{Path}' on service '{Service}' is not canonical. Rename segments ending in a dot before enabling RequireCanonicalAnonymousPaths, or requests to this path will return 404.")]
+    [LoggerMessage(LogLevel.Warning, "Anonymous path '{Path}' on service '{Service}' is not canonical. Rename segments ending in a dot: requests to this path return 404 unless RequireCanonicalAnonymousPaths is off.")]
     internal static partial void NonCanonicalAnonymousPathDeclared(this ILogger logger, string path, string service);
 
     [LoggerMessage(LogLevel.Warning, "Anonymous path '{Path}' on service '{Service}' forwards the caller's Authorization header unchanged. AuthProxy does not validate it; the backend must.")]
