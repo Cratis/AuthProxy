@@ -32,7 +32,7 @@ public sealed class ForwardedIdentitySigningConfigurationValidator : IValidateOp
         foreach (var (serviceName, service) in options.Services)
         {
             var path = $"{C.AuthProxy.SectionKey}:Services:{serviceName}";
-            validation.CheckSigner(service.ForwardedIdentity, path, Destination.Service, BackendAliasAddress(service.Backend));
+            validation.CheckSigner(service.ForwardedIdentity, path, Destination.Service, BackendAliasAddress(service.Backend), AliasAddress(service.Backend?.BaseUrl));
         }
     }
 
@@ -75,14 +75,17 @@ public sealed class ForwardedIdentitySigningConfigurationValidator : IValidateOp
 
     static bool IsAlias(Signer first, Signer second)
     {
-        if (first.Address is not { } firstAddress || second.Address is not { } secondAddress) return false;
         if (!string.Equals(first.Key.Audience, second.Key.Audience, StringComparison.Ordinal)) return false;
-        if (!SameOrigin(firstAddress, secondAddress)) return false;
 
         if (first.Destination == Destination.Service && second.Destination == Destination.TenantSelection)
         {
-            return IsOwnBackend(firstAddress, secondAddress);
+            // The tenant list is called at its own URL, never on a discovered replica, and a sticky backend keeps its BaseUrl's
+            // host as the TLS target of every replica. So the backend's BaseUrl owns a tenant list under it even with sticky routing.
+            return first.Backend is { } backend && second.Address is { } endpoint && SameOrigin(backend, endpoint) && IsOwnBackend(backend, endpoint);
         }
+
+        if (first.Address is not { } firstAddress || second.Address is not { } secondAddress) return false;
+        if (!SameOrigin(firstAddress, secondAddress)) return false;
 
         return SameDestination(first, second) && string.Equals(firstAddress.AbsolutePath, secondAddress.AbsolutePath, StringComparison.Ordinal);
     }
@@ -128,7 +131,7 @@ public sealed class ForwardedIdentitySigningConfigurationValidator : IValidateOp
         first.Port == second.Port &&
         string.Equals(first.UserInfo, second.UserInfo, StringComparison.Ordinal);
 
-    sealed record Signer(ForwardedIdentitySigningKey Key, string Path, Destination Destination, Uri? Address);
+    sealed record Signer(ForwardedIdentitySigningKey Key, string Path, Destination Destination, Uri? Address, Uri? Backend);
 
     sealed class SignerValidation
     {
@@ -137,7 +140,7 @@ public sealed class ForwardedIdentitySigningConfigurationValidator : IValidateOp
 
         public ValidateOptionsResult Result => _failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(_failures);
 
-        public void CheckSigner(C.ForwardedIdentitySigning? settings, string path, Destination destination, Uri? address)
+        public void CheckSigner(C.ForwardedIdentitySigning? settings, string path, Destination destination, Uri? address, Uri? backend = null)
         {
             if (settings is null) return;
             if (!ForwardedIdentitySigningKey.TryCreate(settings, out var key, out var problem))
@@ -146,7 +149,7 @@ public sealed class ForwardedIdentitySigningConfigurationValidator : IValidateOp
                 return;
             }
 
-            var signer = new Signer(key!, path, destination, address);
+            var signer = new Signer(key!, path, destination, address, backend);
             foreach (var existing in _signers)
             {
                 CheckReuse(existing, signer, _failures);
