@@ -421,6 +421,8 @@ As environment variables: `Cratis__AuthProxy__Services__core__Backend__StickyRou
 
 Only requests to the service's backend are pinned. Identity calls such as `/.cratis/me` and client-credentials verification still go to `BaseUrl`.
 
+With a signed forwarded identity, a tenant list under the backend's `BaseUrl` may still reuse the service's key, because AuthProxy calls it at that URL. Two services that share one sticky backend may not share a key.
+
 AuthProxy sets a per-service cookie named `.cratis-affinity-<service>` (service key in lower case). It is host-only, `HttpOnly`, `SameSite=Lax` and `Secure` when the request is HTTPS. Its value is data-protected, names a replica by an opaque id and contains no address or identity. AuthProxy removes it before forwarding, so the backend never sees it.
 
 If several AuthProxy replicas run without a shared Data Protection key ring, one replica cannot read the cookie another set. The user is then re-pinned. Nothing fails, but stickiness is lost, so share the key ring.
